@@ -43,6 +43,24 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
+class ChangePasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password_strength(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("New password must be at least 8 characters long.")
+        if not any(c.isupper() for c in v) or not any(c.islower() for c in v):
+            raise ValueError("New password must include both uppercase and lowercase letters.")
+        if not any(c.isdigit() for c in v):
+            raise ValueError("New password must include at least one number.")
+        return v
+
+
 class UserPublic(BaseModel):
     id: str
     email: EmailStr

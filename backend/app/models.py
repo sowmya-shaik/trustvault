@@ -185,7 +185,7 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
     __table_args__ = (
         CheckConstraint(
-            "action IN ('SIGNUP','LOGIN','LOGIN_FAILED','LOGOUT','UPLOAD','SHARE','PERMISSION_UPDATED','REVOKE','VIEW','DOWNLOAD','DELETE','ACCESS_DENIED')",
+            "action IN ('SIGNUP','LOGIN','LOGIN_FAILED','LOGOUT','PASSWORD_CHANGED','UPLOAD','SHARE','PERMISSION_UPDATED','REVOKE','VIEW','DOWNLOAD','DELETE','ACCESS_DENIED')",
             name="ck_audit_action",
         ),
         CheckConstraint("outcome IN ('SUCCESS', 'DENIED')", name="ck_audit_outcome"),

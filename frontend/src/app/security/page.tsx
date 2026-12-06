@@ -34,6 +34,11 @@ export default function SecurityPage() {
   const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState("");
   const [outcomeFilter, setOutcomeFilter] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [pwNotice, setPwNotice] = useState<string | null>(null);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSaving, setPwSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +83,28 @@ export default function SecurityPage() {
       await loadData();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to revoke session.");
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwNotice(null);
+    setPwError(null);
+    if (currentPassword.length < 8 || newPassword.length < 8) {
+      setPwError("Both current and new passwords must be at least 8 characters.");
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await api.changePassword(currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setPwNotice(res.message);
+      await loadData();
+    } catch (err) {
+      setPwError(err instanceof ApiError ? err.message : "Failed to rotate password.");
+    } finally {
+      setPwSaving(false);
     }
   };
 
@@ -375,6 +402,49 @@ export default function SecurityPage() {
           </div>
         </section>
 
+        {/* Credential Rotation (Auto-Revokes Other Sessions) */}
+        <section className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] p-6">
+          <div className="mb-3">
+            <h2 className="text-sm font-semibold">Rotate Password &amp; Invalidate Other Sessions</h2>
+            <p className="text-xs text-[var(--tv-text-muted)]">
+              Updating your password immediately revokes every other active browser session and records a PASSWORD_CHANGED audit event.
+            </p>
+          </div>
+          {pwError && (
+            <div className="mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
+              {pwError}
+            </div>
+          )}
+          {pwNotice && (
+            <div className="mb-3 rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-500">
+              {pwNotice}
+            </div>
+          )}
+          <form noValidate onSubmit={handleChangePassword} className="grid gap-3 sm:grid-cols-3">
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Current password (8+ chars)"
+              className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-3 py-2 text-xs outline-none focus:border-teal-500"
+            />
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="New password (8+ chars, upper/lower/digit)"
+              className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-3 py-2 text-xs outline-none focus:border-teal-500"
+            />
+            <button
+              type="submit"
+              disabled={pwSaving}
+              className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
+            >
+              {pwSaving ? "Rotating..." : "Rotate Password"}
+            </button>
+          </form>
+        </section>
+
         {/* Admin Global Audit Explorer with Expandable Hash Inspector */}
         {user.role === "ADMIN" && (
           <section className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)]">
@@ -396,6 +466,7 @@ export default function SecurityPage() {
                     "SIGNUP",
                     "LOGIN",
                     "LOGIN_FAILED",
+                    "PASSWORD_CHANGED",
                     "UPLOAD",
                     "SHARE",
                     "PERMISSION_UPDATED",

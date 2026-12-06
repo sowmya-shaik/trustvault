@@ -20,7 +20,7 @@ from app.dependencies import (
     record_failed_login_attempt,
 )
 from app.models import User, UserSession
-from app.schemas import LoginRequest, SessionInfo, SignupRequest, UserPublic
+from app.schemas import ChangePasswordRequest, LoginRequest, SessionInfo, SignupRequest, UserPublic
 from app.security import (
     generate_session_token,
     hash_password,
@@ -285,3 +285,58 @@ def revoke_session(
     target.revoked_at = utcnow()
     db.commit()
     return {"message": "Session revoked."}
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    session_and_user: tuple[UserSession, User] = Depends(get_current_session_and_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Rotate user password and immediately revoke all other active sessions."""
+    current_session, user = session_and_user
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect.",
+        )
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must differ from current password.",
+        )
+
+    now = utcnow()
+    user.password_hash = hash_password(payload.new_password)
+    user.updated_at = now
+
+    other_sessions = (
+        db.execute(
+            select(UserSession).where(
+                UserSession.user_id == user.id,
+                UserSession.id != current_session.id,
+                UserSession.revoked_at.is_(None),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for sess in other_sessions:
+        sess.revoked_at = now
+
+    record_audit_event(
+        db,
+        actor_id=user.id,
+        actor_email=user.email,
+        actor_role=user.role,
+        action="PASSWORD_CHANGED",
+        outcome="SUCCESS",
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        metadata={"revoked_other_sessions": len(other_sessions)},
+    )
+    db.commit()
+    return {
+        "message": f"Password updated and {len(other_sessions)} other session(s) revoked."
+    }

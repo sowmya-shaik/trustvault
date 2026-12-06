@@ -56,12 +56,12 @@ def test_text_preview_integrity_delete_and_analytics_alerts(client_factory, isol
     assert up.status_code == 201
     doc_id = up.json()["id"]
 
-    # Verify stored blob on disk is AES-256-GCM ciphertext (never plaintext)
+    # Verify stored blob on disk is TVENV1 envelope-encrypted ciphertext (never plaintext)
     with SessionLocal() as db:
         doc_row = db.execute(select(Document).where(Document.id == doc_id)).scalar_one()
         blob_path = Path(storage_dir) / doc_row.storage_key
         raw_disk = blob_path.read_bytes()
-        assert raw_disk.startswith(b"TVENC1")
+        assert raw_disk.startswith(b"TVENV1")
         assert b"CONFIDENTIAL TRUSTVAULT MEMO" not in raw_disk
 
     # Integrity verification decrypts and matches original SHA-256
@@ -157,3 +157,36 @@ def test_docx_safe_preview_and_aes_disk_tamper_detection(client_factory, isolate
     tampered = alice.post(f"/api/documents/{doc_id}/verify-integrity")
     assert tampered.status_code == 200
     assert tampered.json()["valid"] is False
+
+
+def test_password_rotation_revokes_other_sessions(client_factory):
+    s1 = client_factory()
+    s2 = client_factory()
+
+    s1.post(
+        "/api/auth/signup",
+        json={"email": "rotate@test.com", "full_name": "Rotate User", "password": "OldPass!123"},
+    )
+    assert s2.post(
+        "/api/auth/login",
+        json={"email": "rotate@test.com", "password": "OldPass!123"},
+    ).status_code == 200
+
+    # Rotate password from s1 -> s2 is immediately invalidated
+    rot = s1.post(
+        "/api/auth/change-password",
+        json={"current_password": "OldPass!123", "new_password": "NewPass!456"},
+    )
+    assert rot.status_code == 200
+    assert s1.get("/api/auth/me").status_code == 200
+    assert s2.get("/api/auth/me").status_code == 401
+
+    # Old password fails; new password works
+    assert client_factory().post(
+        "/api/auth/login",
+        json={"email": "rotate@test.com", "password": "OldPass!123"},
+    ).status_code == 401
+    assert client_factory().post(
+        "/api/auth/login",
+        json={"email": "rotate@test.com", "password": "NewPass!456"},
+    ).status_code == 200

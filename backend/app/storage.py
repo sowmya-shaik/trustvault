@@ -36,28 +36,42 @@ ALLOWED_EXTENSIONS = {
 TEXT_MIMES = {"text/plain", "text/csv", "text/markdown"}
 PREVIEW_TEXT_MIMES = TEXT_MIMES | {DOCX_MIME}
 
-_ENC_HEADER = b"TVENC1"
+_ENC_HEADER = b"TVENV1"
 _MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
 
 
-def _derive_aes_key() -> bytes:
-    """Derive a 256-bit AES-GCM key from FILE_ENCRYPTION_KEY."""
+def _derive_kek() -> bytes:
+    """Derive 256-bit Key Encryption Key (KEK) from FILE_ENCRYPTION_KEY."""
     return hashlib.sha256(settings.file_encryption_key.encode("utf-8")).digest()
 
 
 def _encrypt_blob(plaintext: bytes) -> bytes:
-    nonce = os.urandom(12)
-    ciphertext = AESGCM(_derive_aes_key()).encrypt(nonce, plaintext, _ENC_HEADER)
-    return _ENC_HEADER + nonce + ciphertext
+    """Envelope-encrypt file with a unique per-file DEK wrapped by the master KEK."""
+    dek = os.urandom(32)
+    wrap_nonce = os.urandom(12)
+    wrapped_dek = AESGCM(_derive_kek()).encrypt(wrap_nonce, dek, _ENC_HEADER)  # 32 + 16 = 48 bytes
+
+    file_nonce = os.urandom(12)
+    ciphertext = AESGCM(dek).encrypt(file_nonce, plaintext, _ENC_HEADER)
+    return _ENC_HEADER + wrap_nonce + wrapped_dek + file_nonce + ciphertext
 
 
 def _decrypt_blob(stored: bytes) -> bytes:
-    if not stored.startswith(_ENC_HEADER) or len(stored) <= len(_ENC_HEADER) + 12:
-        raise ValueError("Invalid encrypted blob envelope.")
-    nonce_start = len(_ENC_HEADER)
-    nonce = stored[nonce_start : nonce_start + 12]
-    ciphertext = stored[nonce_start + 12 :]
-    return AESGCM(_derive_aes_key()).decrypt(nonce, ciphertext, _ENC_HEADER)
+    header_len = len(_ENC_HEADER)
+    min_len = header_len + 12 + 48 + 12 + 16
+    if not stored.startswith(_ENC_HEADER) or len(stored) < min_len:
+        raise ValueError("Invalid encrypted envelope.")
+    pos = header_len
+    wrap_nonce = stored[pos : pos + 12]
+    pos += 12
+    wrapped_dek = stored[pos : pos + 48]
+    pos += 48
+    file_nonce = stored[pos : pos + 12]
+    pos += 12
+    ciphertext = stored[pos:]
+
+    dek = AESGCM(_derive_kek()).decrypt(wrap_nonce, wrapped_dek, _ENC_HEADER)
+    return AESGCM(dek).decrypt(file_nonce, ciphertext, _ENC_HEADER)
 
 
 def sanitize_display_filename(raw_name: str) -> str:

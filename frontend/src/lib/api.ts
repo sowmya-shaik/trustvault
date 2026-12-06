@@ -69,6 +69,11 @@ export const api = {
   listSessions: () => apiFetch<SessionInfo[]>("/api/auth/sessions"),
   revokeSession: (sessionId: string) =>
     apiFetch<{ message: string }>(`/api/auth/sessions/${sessionId}`, { method: "DELETE" }),
+  changePassword: (current_password: string, new_password: string) =>
+    apiFetch<{ message: string }>("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
 
   // Documents
   uploadDocument: (file: File, title?: string) => {

@@ -223,11 +223,38 @@ def verify_audit_chain(db: Session) -> AuditVerifyResponse:
         expected_seq += 1
         expected_prev = row.entry_hash
 
+    mirror_verified = False
+    if settings.audit_mirror_path.is_file():
+        mirror_lines = [
+            line.strip()
+            for line in settings.audit_mirror_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        if mirror_lines:
+            db_hashes = {row.seq_num: row.entry_hash for row in rows}
+            for raw_line in mirror_lines:
+                item = json.loads(raw_line)
+                m_seq = int(item["seq_num"])
+                if db_hashes.get(m_seq) != item["entry_hash"]:
+                    return AuditVerifyResponse(
+                        valid=False,
+                        total_entries=len(rows),
+                        broken_at_seq=m_seq,
+                        reason=f"Out-of-band audit mirror mismatch at seq_num={m_seq}: database altered or truncated.",
+                    )
+            mirror_verified = True
+
     return AuditVerifyResponse(
         valid=True,
         total_entries=len(rows),
         broken_at_seq=None,
-        reason="All audit entries verified against HMAC-SHA256 hash chain." if rows else "Audit log is empty (genesis state valid).",
+        reason=(
+            "All audit entries verified against HMAC-SHA256 hash chain and out-of-band mirror."
+            if rows and mirror_verified
+            else "All audit entries verified against HMAC-SHA256 hash chain."
+            if rows
+            else "Audit log is empty (genesis state valid)."
+        ),
     )
 
 

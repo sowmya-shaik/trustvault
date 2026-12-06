@@ -117,7 +117,7 @@ def upgrade() -> None:
         sa.Column("entry_hash", sa.String(length=64), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint(
-            "action IN ('SIGNUP','LOGIN','LOGIN_FAILED','LOGOUT','UPLOAD','SHARE','PERMISSION_UPDATED','REVOKE','VIEW','DOWNLOAD','DELETE','ACCESS_DENIED')",
+            "action IN ('SIGNUP','LOGIN','LOGIN_FAILED','LOGOUT','PASSWORD_CHANGED','UPLOAD','SHARE','PERMISSION_UPDATED','REVOKE','VIEW','DOWNLOAD','DELETE','ACCESS_DENIED')",
             name="ck_audit_action",
         ),
         sa.CheckConstraint("outcome IN ('SUCCESS', 'DENIED')", name="ck_audit_outcome"),
