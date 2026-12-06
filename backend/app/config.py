@@ -1,0 +1,88 @@
+"""Application configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _parse_bool(value: str | None, default: bool = False) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_env: str
+    database_url: str
+    audit_hmac_secret: str
+    session_cookie_name: str
+    session_ttl_hours: int
+    cookie_secure: bool
+    storage_root: Path
+    max_upload_bytes: int
+    cors_origins: list[str]
+    admin_bootstrap_email: str | None
+    admin_bootstrap_password: str | None
+    admin_bootstrap_name: str
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        app_env = os.getenv("APP_ENV", "development").strip().lower()
+        default_db = f"sqlite:///{(BASE_DIR / 'trustvault_dev.db').as_posix()}"
+        database_url = os.getenv("DATABASE_URL", default_db).strip()
+
+        # Render / Railway sometimes provide postgres:// URLs; SQLAlchemy 2 requires postgresql+psycopg://
+        if database_url.startswith("postgres://"):
+            database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+        elif database_url.startswith("postgresql://") and "+psycopg" not in database_url:
+            database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+        audit_hmac_secret = os.getenv(
+            "AUDIT_HMAC_SECRET",
+            "dev-only-audit-hmac-secret-change-in-production",
+        )
+        if app_env == "production" and (
+            not audit_hmac_secret
+            or audit_hmac_secret == "dev-only-audit-hmac-secret-change-in-production"
+            or len(audit_hmac_secret) < 32
+        ):
+            raise RuntimeError(
+                "AUDIT_HMAC_SECRET must be set to >=32 random characters in production."
+            )
+
+        storage_root = Path(
+            os.getenv("STORAGE_ROOT", str(BASE_DIR / "private_storage"))
+        ).resolve()
+        storage_root.mkdir(parents=True, exist_ok=True)
+
+        cors_raw = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+        cors_origins = [origin.strip() for origin in cors_raw.split(",") if origin.strip()]
+
+        max_mb = int(os.getenv("MAX_UPLOAD_MB", "15"))
+        session_ttl_hours = int(os.getenv("SESSION_TTL_HOURS", "24"))
+
+        return cls(
+            app_env=app_env,
+            database_url=database_url,
+            audit_hmac_secret=audit_hmac_secret,
+            session_cookie_name=os.getenv("SESSION_COOKIE_NAME", "tv_session"),
+            session_ttl_hours=session_ttl_hours,
+            cookie_secure=_parse_bool(
+                os.getenv("COOKIE_SECURE"),
+                default=(app_env == "production"),
+            ),
+            storage_root=storage_root,
+            max_upload_bytes=max_mb * 1024 * 1024,
+            cors_origins=cors_origins,
+            admin_bootstrap_email=os.getenv("ADMIN_BOOTSTRAP_EMAIL"),
+            admin_bootstrap_password=os.getenv("ADMIN_BOOTSTRAP_PASSWORD"),
+            admin_bootstrap_name=os.getenv("ADMIN_BOOTSTRAP_NAME", "TrustVault Security Admin"),
+        )
+
+
+settings = Settings.from_env()
