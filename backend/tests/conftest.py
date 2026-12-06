@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from app import storage as storage_module
+from app.services import audit_service as audit_service_module
 from app.config import settings
 from app.database import _build_engine, get_db, init_db
 from app.main import app
@@ -22,12 +23,15 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db_file = tmp_path / "test_trustvault.db"
     storage_dir = tmp_path / "private_storage"
     storage_dir.mkdir(parents=True, exist_ok=True)
+    mirror_file = tmp_path / "audit_mirror.jsonl"
 
-    monkeypatch.setattr(
-        storage_module,
-        "settings",
-        replace(settings, storage_root=storage_dir),
+    patched_settings = replace(
+        settings,
+        storage_root=storage_dir,
+        audit_mirror_path=mirror_file,
     )
+    monkeypatch.setattr(storage_module, "settings", patched_settings)
+    monkeypatch.setattr(audit_service_module, "settings", patched_settings)
 
     test_engine = _build_engine(f"sqlite:///{db_file.as_posix()}")
     init_db(test_engine)

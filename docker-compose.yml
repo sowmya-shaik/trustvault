@@ -27,6 +27,7 @@ services:
       APP_ENV: production
       DATABASE_URL: postgresql+psycopg://trustvault:trustvault_dev_password@postgres:5432/trustvault
       AUDIT_HMAC_SECRET: ${AUDIT_HMAC_SECRET:-local-docker-audit-hmac-secret-32chars-min}
+      FILE_ENCRYPTION_KEY: ${FILE_ENCRYPTION_KEY:-local-docker-file-enc-secret-32chars-min}
       COOKIE_SECURE: "false"
       STORAGE_ROOT: /app/private_storage
       CORS_ORIGINS: http://localhost:3000

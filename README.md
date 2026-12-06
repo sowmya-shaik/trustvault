@@ -32,8 +32,8 @@ FastAPI Backend
 | **Backend** | **FastAPI (Python)** | Explicit dependency injection (`Depends`) for auth/authz, strict Pydantic v2 input validation (`extra="forbid"`), and readable async/sync request pipelines. |
 | **Database** | **PostgreSQL 16** *(SQLite WAL parity for local dev/tests)* | ACID transactions, partial unique indexes (`WHERE status = 'ACTIVE'`), `SELECT ... FOR UPDATE` row locking for linear audit chaining, and `BEFORE UPDATE OR DELETE` triggers. |
 | **Auth & Sessions** | **Argon2id + DB-backed Opaque Cookie Sessions** | Memory-hard password hashing (`argon2-cffi`); instant server-side session invalidation on logout/revocation; zero tokens in `localStorage`. |
-| **Private Storage** | **Private Server Blob Store + PyMuPDF/Pillow** | Zero public URLs or pre-signed links (preserves G2). Server rasterizes `VIEW` previews to watermarked PNGs so raw files never reach `VIEW`-only clients (enforces G3). |
-| **Audit Integrity** | **Append-Only DB Triggers + Serialized HMAC-SHA256 Chain** | Prevents app/SQL edits and detects database tampering via sequential `prev_hash` + `AUDIT_HMAC_SECRET` verification. |
+| **Private Storage** | **AES-256-GCM Encrypted Blob Store + PyMuPDF/Pillow** | Zero public URLs or pre-signed links (preserves G2). Files are encrypted at rest with AES-256-GCM (`cryptography`), and server rasterizes `VIEW` previews to watermarked PNGs (or safe `.docx`/text slices) so raw files never reach `VIEW`-only clients (G3). |
+| **Audit Integrity** | **Append-Only DB Triggers + Serialized HMAC-SHA256 Chain + Mirror** | Prevents app/SQL edits, detects tampering via sequential `prev_hash` + `AUDIT_HMAC_SECRET`, and mirrors committed logs out-of-band (`audit_mirror.jsonl` / `AUDIT_WEBHOOK_URL`). |
 | **Testing** | **Pytest + FastAPI TestClient + Live `httpx` Gate Runner** | Real HTTP/DB integration tests across multiple isolated user clients and concurrent threads. |
 | **Hosting** | **Docker Compose / Render (Backend + Postgres) + Vercel (Frontend)** | Reliable free/low-cost cloud deployment with clean environment-variable separation. |
 
@@ -113,6 +113,8 @@ See [`.env.example`](.env.example):
 - `APP_ENV`: `development` or `production` (enforces non-default `AUDIT_HMAC_SECRET` in production).
 - `DATABASE_URL`: PostgreSQL connection string (`postgresql+psycopg://...`) or SQLite fallback.
 - `AUDIT_HMAC_SECRET`: Minimum 32-character secret key used to sign the `audit_logs` hash chain.
+- `FILE_ENCRYPTION_KEY`: Minimum 32-character secret key used for AES-256-GCM encryption at rest.
+- `AUDIT_WEBHOOK_URL`: Optional external SIEM/WORM webhook endpoint receiving committed audit records.
 - `COOKIE_SECURE`: Set `true` behind HTTPS in production.
 - `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD`: Optional initial `ADMIN` account created on startup.
 - `BACKEND_URL`: Target backend URL used by Next.js `/api/*` proxy (`next.config.ts`).

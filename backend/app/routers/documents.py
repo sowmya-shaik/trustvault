@@ -21,7 +21,7 @@ from app.security import utcnow
 from app.services.audit_service import record_audit_event
 from app.services.authz_service import authorize_document_action
 from app.storage import (
-    TEXT_MIMES,
+    PREVIEW_TEXT_MIMES,
     compute_stored_sha256,
     read_private_bytes,
     render_preview_page_png,
@@ -241,7 +241,7 @@ def start_view_session(
         user_agent=get_user_agent(request),
     )
     doc = authz.document
-    preview_mode = "TEXT" if doc.mime_type in TEXT_MIMES else "IMAGE_PAGES"
+    preview_mode = "TEXT" if doc.mime_type in PREVIEW_TEXT_MIMES else "IMAGE_PAGES"
     watermark = f"TRUSTVAULT • {current_user.email} • {utcnow().strftime('%Y-%m-%d %H:%M UTC')}"
 
     record_audit_event(
@@ -290,7 +290,7 @@ def get_preview_page(
     doc = authz.document
     watermark = f"TRUSTVAULT VIEW-ONLY • {current_user.email}"
 
-    if doc.mime_type in TEXT_MIMES:
+    if doc.mime_type in PREVIEW_TEXT_MIMES:
         content, total_pages = render_preview_text_page(
             storage_key=doc.storage_key,
             mime_type=doc.mime_type,

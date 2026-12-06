@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import func, select
+import httpx
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -24,6 +26,35 @@ from app.security import (
 # Serializes chain-head updates within a single process when running on SQLite.
 # On PostgreSQL, row-level `SELECT ... FOR UPDATE` provides cross-process serialization.
 _sqlite_chain_lock = threading.Lock()
+_mirror_file_lock = threading.Lock()
+
+
+def _flush_audit_mirrors(session: Session) -> None:
+    pending = session.info.pop("_pending_audit_mirrors", [])
+    if not pending:
+        return
+    with _mirror_file_lock:
+        with settings.audit_mirror_path.open("a", encoding="utf-8") as fh:
+            for item in pending:
+                fh.write(json.dumps(item, separators=(",", ":"), ensure_ascii=True) + "\n")
+    if settings.audit_webhook_url:
+        for item in pending:
+            try:
+                httpx.post(settings.audit_webhook_url, json=item, timeout=2.0)
+            except Exception:
+                pass
+
+
+def _clear_audit_mirrors(session: Session) -> None:
+    session.info.pop("_pending_audit_mirrors", None)
+
+
+def _queue_audit_mirror(db: Session, payload: dict[str, Any]) -> None:
+    if not db.info.get("_audit_mirror_hooked"):
+        event.listen(db, "after_commit", _flush_audit_mirrors)
+        event.listen(db, "after_rollback", _clear_audit_mirrors)
+        db.info["_audit_mirror_hooked"] = True
+    db.info.setdefault("_pending_audit_mirrors", []).append(payload)
 
 
 def _format_iso_utc(dt: datetime) -> str:
@@ -106,6 +137,23 @@ def record_audit_event(
         chain_state.last_seq = next_seq
         chain_state.last_hash = entry_hash
         db.flush()
+        _queue_audit_mirror(
+            db,
+            {
+                "id": entry.id,
+                "seq_num": next_seq,
+                "actor_id": actor_id,
+                "actor_email": actor_email,
+                "actor_role": actor_role,
+                "action": action,
+                "outcome": outcome,
+                "document_id": document_id,
+                "target_user_id": target_user_id,
+                "created_at": created_iso,
+                "prev_hash": prev_hash,
+                "entry_hash": entry_hash,
+            },
+        )
         return entry
 
     if dialect == "sqlite":

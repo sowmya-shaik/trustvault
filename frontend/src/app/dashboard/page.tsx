@@ -267,13 +267,13 @@ export default function DashboardPage() {
               </div>
               <div>
                 <label htmlFor="vault-file-input" className="mb-1 block text-xs text-[var(--tv-text-muted)]">
-                  PDF, PNG, JPG, TXT, CSV, MD (Max 15 MB)
+                  PDF, PNG, JPG, TXT, CSV, MD, DOCX (Max 15 MB)
                 </label>
                 <input
                   id="vault-file-input"
                   type="file"
                   required={!selectedFile}
-                  accept=".pdf,.png,.jpg,.jpeg,.txt,.csv,.md"
+                  accept=".pdf,.png,.jpg,.jpeg,.txt,.csv,.md,.docx"
                   onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                   className="w-full rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2.5 py-1.5 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-teal-600 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
                 />
@@ -284,7 +284,7 @@ export default function DashboardPage() {
               <p className="text-[11px] text-[var(--tv-text-muted)]">
                 {selectedFile
                   ? `Ready: ${selectedFile.name} (${formatBytes(selectedFile.size)})`
-                  : "Magic-byte checked, stored outside web root, SHA-256 hashed, and audit-logged."}
+                  : "Magic-byte checked, AES-256-GCM encrypted at rest, SHA-256 hashed, and audit-logged."}
               </p>
               <button
                 type="submit"

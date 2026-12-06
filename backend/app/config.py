@@ -20,6 +20,9 @@ class Settings:
     app_env: str
     database_url: str
     audit_hmac_secret: str
+    file_encryption_key: str
+    audit_mirror_path: Path
+    audit_webhook_url: str | None
     session_cookie_name: str
     session_ttl_hours: int
     cookie_secure: bool
@@ -36,7 +39,6 @@ class Settings:
         default_db = f"sqlite:///{(BASE_DIR / 'trustvault_dev.db').as_posix()}"
         database_url = os.getenv("DATABASE_URL", default_db).strip()
 
-        # Render / Railway sometimes provide postgres:// URLs; SQLAlchemy 2 requires postgresql+psycopg://
         if database_url.startswith("postgres://"):
             database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
         elif database_url.startswith("postgresql://") and "+psycopg" not in database_url:
@@ -46,19 +48,39 @@ class Settings:
             "AUDIT_HMAC_SECRET",
             "dev-only-audit-hmac-secret-change-in-production",
         )
-        if app_env == "production" and (
-            not audit_hmac_secret
-            or audit_hmac_secret == "dev-only-audit-hmac-secret-change-in-production"
-            or len(audit_hmac_secret) < 32
-        ):
-            raise RuntimeError(
-                "AUDIT_HMAC_SECRET must be set to >=32 random characters in production."
-            )
+        file_encryption_key = os.getenv(
+            "FILE_ENCRYPTION_KEY",
+            "dev-only-file-encryption-secret-change-in-prod",
+        )
+        if app_env == "production":
+            if (
+                not audit_hmac_secret
+                or audit_hmac_secret == "dev-only-audit-hmac-secret-change-in-production"
+                or len(audit_hmac_secret) < 32
+            ):
+                raise RuntimeError(
+                    "AUDIT_HMAC_SECRET must be set to >=32 random characters in production."
+                )
+            if (
+                not file_encryption_key
+                or file_encryption_key == "dev-only-file-encryption-secret-change-in-prod"
+                or len(file_encryption_key) < 32
+            ):
+                raise RuntimeError(
+                    "FILE_ENCRYPTION_KEY must be set to >=32 random characters in production."
+                )
 
         storage_root = Path(
             os.getenv("STORAGE_ROOT", str(BASE_DIR / "private_storage"))
         ).resolve()
         storage_root.mkdir(parents=True, exist_ok=True)
+
+        audit_mirror_path = Path(
+            os.getenv("AUDIT_MIRROR_PATH", str(BASE_DIR / "audit_mirror.jsonl"))
+        ).resolve()
+        audit_mirror_path.parent.mkdir(parents=True, exist_ok=True)
+
+        audit_webhook_url = os.getenv("AUDIT_WEBHOOK_URL", "").strip() or None
 
         cors_raw = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
         cors_origins = [origin.strip() for origin in cors_raw.split(",") if origin.strip()]
@@ -70,6 +92,9 @@ class Settings:
             app_env=app_env,
             database_url=database_url,
             audit_hmac_secret=audit_hmac_secret,
+            file_encryption_key=file_encryption_key,
+            audit_mirror_path=audit_mirror_path,
+            audit_webhook_url=audit_webhook_url,
             session_cookie_name=os.getenv("SESSION_COOKIE_NAME", "tv_session"),
             session_ttl_hours=session_ttl_hours,
             cookie_secure=_parse_bool(

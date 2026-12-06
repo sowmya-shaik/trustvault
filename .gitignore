@@ -6,6 +6,7 @@ __pycache__/
 *.db
 *.db-shm
 *.db-wal
+*.jsonl
 private_storage/
 
 # Node / Next.js

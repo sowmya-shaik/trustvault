@@ -1,13 +1,17 @@
-"""Additional tests for document integrity, soft-delete audit preservation, text preview, and threat analytics."""
+"""Tests for AES-256-GCM at-rest encryption, DOCX safe preview, audit mirror, integrity, and analytics."""
 
 from __future__ import annotations
 
+import io
+import json
+import zipfile
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.models import Document
+from app.services import audit_service as audit_service_module
 
 
 def _signup(client: TestClient, email: str, name: str, password: str = "StrongPass!123"):
@@ -17,6 +21,21 @@ def _signup(client: TestClient, email: str, name: str, password: str = "StrongPa
     )
     assert resp.status_code == 201
     return resp.json()
+
+
+def _make_docx(paragraphs: list[str]) -> bytes:
+    body_xml = "".join(
+        f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paragraphs
+    )
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{body_xml}</w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    return buf.getvalue()
 
 
 def test_text_preview_integrity_delete_and_analytics_alerts(client_factory, isolated_env):
@@ -37,7 +56,15 @@ def test_text_preview_integrity_delete_and_analytics_alerts(client_factory, isol
     assert up.status_code == 201
     doc_id = up.json()["id"]
 
-    # Integrity verification succeeds
+    # Verify stored blob on disk is AES-256-GCM ciphertext (never plaintext)
+    with SessionLocal() as db:
+        doc_row = db.execute(select(Document).where(Document.id == doc_id)).scalar_one()
+        blob_path = Path(storage_dir) / doc_row.storage_key
+        raw_disk = blob_path.read_bytes()
+        assert raw_disk.startswith(b"TVENC1")
+        assert b"CONFIDENTIAL TRUSTVAULT MEMO" not in raw_disk
+
+    # Integrity verification decrypts and matches original SHA-256
     integrity = alice.post(f"/api/documents/{doc_id}/verify-integrity")
     assert integrity.status_code == 200
     assert integrity.json()["valid"] is True
@@ -54,7 +81,6 @@ def test_text_preview_integrity_delete_and_analytics_alerts(client_factory, isol
     assert bob.get(f"/api/documents/{doc_id}/download").status_code == 403
 
     alice.delete(f"/api/documents/{doc_id}/shares/{bob_user['id']}")
-    # Post-revocation replay attempts trigger analytics alerts
     assert bob.get(f"/api/documents/{doc_id}/download").status_code == 403
     assert bob.post(f"/api/documents/{doc_id}/view-session").status_code == 403
 
@@ -63,12 +89,71 @@ def test_text_preview_integrity_delete_and_analytics_alerts(client_factory, isol
     assert "POST_REVOCATION_REPLAY" in alert_codes
     assert "UNAUTHORIZED_ACCESS_PROBE" in alert_codes
 
-    # Delete document: shreds physical blob on disk, revokes shares, preserves audit logs
-    with SessionLocal() as db:
-        doc_row = db.execute(select(Document).where(Document.id == doc_id)).scalar_one()
-        blob_path = Path(storage_dir) / doc_row.storage_key
-        assert blob_path.is_file()
+    # Audit mirror file received all committed events out-of-band
+    mirror_lines = audit_service_module.settings.audit_mirror_path.read_text(encoding="utf-8").strip().splitlines()
+    assert len(mirror_lines) >= 6
+    parsed_first = json.loads(mirror_lines[0])
+    assert parsed_first["seq_num"] == 1
+    assert "entry_hash" in parsed_first
 
+    # Delete document: shreds physical blob on disk, revokes shares, preserves audit logs
     assert alice.delete(f"/api/documents/{doc_id}").status_code == 200
     assert not blob_path.exists()
     assert alice.get(f"/api/documents/{doc_id}").status_code == 404
+
+
+def test_docx_safe_preview_and_aes_disk_tamper_detection(client_factory, isolated_env):
+    _, SessionLocal, storage_dir = isolated_env
+    alice = client_factory()
+    bob = client_factory()
+
+    _signup(alice, "alice@test.com", "Alice")
+    _signup(bob, "bob@test.com", "Bob")
+
+    # Reject fake ZIP masquerading as .docx
+    fake_docx = alice.post(
+        "/api/documents",
+        files={"file": ("fake.docx", b"not-a-zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+    assert fake_docx.status_code == 400
+
+    docx_bytes = _make_docx(["Board Resolution 2026", "Clause 1: Zero Trust Access Control"])
+    up = alice.post(
+        "/api/documents",
+        files={
+            "file": (
+                "resolution.docx",
+                docx_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"title": "Board Resolution"},
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["id"]
+
+    # Share VIEW with Bob -> gets extracted read-only text, blocked on /download
+    alice.post(
+        f"/api/documents/{doc_id}/shares",
+        json={"recipient_email": "bob@test.com", "permission": "VIEW"},
+    )
+    vs = bob.post(f"/api/documents/{doc_id}/view-session")
+    assert vs.status_code == 200
+    assert vs.json()["preview_mode"] == "TEXT"
+
+    page = bob.get(f"/api/documents/{doc_id}/preview/pages/1")
+    assert page.status_code == 200
+    assert "Board Resolution 2026" in page.json()["content"]
+    assert bob.get(f"/api/documents/{doc_id}/download").status_code == 403
+
+    # Corrupt 1 byte in encrypted blob on disk -> AES-GCM authentication tag catches tampering
+    with SessionLocal() as db:
+        doc_row = db.execute(select(Document).where(Document.id == doc_id)).scalar_one()
+        blob_path = Path(storage_dir) / doc_row.storage_key
+        corrupted = bytearray(blob_path.read_bytes())
+        corrupted[-1] ^= 0xFF
+        blob_path.write_bytes(bytes(corrupted))
+
+    tampered = alice.post(f"/api/documents/{doc_id}/verify-integrity")
+    assert tampered.status_code == 200
+    assert tampered.json()["valid"] is False

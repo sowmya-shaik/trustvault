@@ -1,4 +1,4 @@
-"""Private document storage, upload validation, and View-only safe rendering."""
+"""AES-256-GCM private document storage, upload validation, and View-only safe rendering."""
 
 from __future__ import annotations
 
@@ -7,13 +7,19 @@ import io
 import os
 import re
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import pymupdf as fitz
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException, status
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.config import settings
+
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 # Strict allowlist: never allow active web content (.html, .svg, .js) or executables
 ALLOWED_EXTENSIONS = {
@@ -24,9 +30,34 @@ ALLOWED_EXTENSIONS = {
     ".txt": "text/plain",
     ".csv": "text/csv",
     ".md": "text/markdown",
+    ".docx": DOCX_MIME,
 }
 
 TEXT_MIMES = {"text/plain", "text/csv", "text/markdown"}
+PREVIEW_TEXT_MIMES = TEXT_MIMES | {DOCX_MIME}
+
+_ENC_HEADER = b"TVENC1"
+_MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
+
+
+def _derive_aes_key() -> bytes:
+    """Derive a 256-bit AES-GCM key from FILE_ENCRYPTION_KEY."""
+    return hashlib.sha256(settings.file_encryption_key.encode("utf-8")).digest()
+
+
+def _encrypt_blob(plaintext: bytes) -> bytes:
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(_derive_aes_key()).encrypt(nonce, plaintext, _ENC_HEADER)
+    return _ENC_HEADER + nonce + ciphertext
+
+
+def _decrypt_blob(stored: bytes) -> bytes:
+    if not stored.startswith(_ENC_HEADER) or len(stored) <= len(_ENC_HEADER) + 12:
+        raise ValueError("Invalid encrypted blob envelope.")
+    nonce_start = len(_ENC_HEADER)
+    nonce = stored[nonce_start : nonce_start + 12]
+    ciphertext = stored[nonce_start + 12 :]
+    return AESGCM(_derive_aes_key()).decrypt(nonce, ciphertext, _ENC_HEADER)
 
 
 def sanitize_display_filename(raw_name: str) -> str:
@@ -34,6 +65,61 @@ def sanitize_display_filename(raw_name: str) -> str:
     basename = os.path.basename(raw_name or "document")
     cleaned = re.sub(r"[^A-Za-z0-9._ -]", "_", basename).strip(" .")
     return cleaned[:200] or "document"
+
+
+def _extract_docx_lines(content: bytes) -> list[str]:
+    """Safely validate ZIP structure and extract text paragraphs from word/document.xml."""
+    if not content.startswith(b"PK\x03\x04"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid DOCX signature: file bytes do not match .docx ZIP container.",
+        )
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            if "word/document.xml" not in zf.namelist():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid DOCX package: missing word/document.xml.",
+                )
+            info = zf.getinfo("word/document.xml")
+            if info.file_size > _MAX_DOCX_XML_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="DOCX XML content exceeds safe decompression limit.",
+                )
+            xml_bytes = zf.read("word/document.xml")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Corrupted or unreadable DOCX archive.",
+        ) from exc
+
+    # Guard against DTD/XXE entity expansion
+    upper_head = xml_bytes[:4096].upper()
+    if b"<!DOCTYPE" in upper_head or b"<!ENTITY" in upper_head:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsafe XML declarations rejected inside DOCX.",
+        )
+
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Malformed XML inside DOCX document.",
+        ) from exc
+
+    lines: list[str] = []
+    for para in root.iter():
+        if para.tag.endswith("}p") or para.tag == "p":
+            texts = [t.text for t in para.iter() if (t.tag.endswith("}t") or t.tag == "t") and t.text]
+            joined = "".join(texts).strip()
+            if joined:
+                lines.append(joined)
+    return lines or ["(Empty DOCX document)"]
 
 
 def _detect_magic_mime(ext: str, content: bytes) -> str:
@@ -62,8 +148,11 @@ def _detect_magic_mime(ext: str, content: bytes) -> str:
             )
         return "image/jpeg"
 
+    if ext == ".docx":
+        _extract_docx_lines(content)
+        return DOCX_MIME
+
     if ext in {".txt", ".csv", ".md"}:
-        # Reject binary blobs disguised as text
         if b"\x00" in content[:4096]:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -89,11 +178,7 @@ def validate_and_store_upload(
     original_filename: str,
     content: bytes,
 ) -> tuple[str, str, str, str, int, int]:
-    """Validate uploaded bytes, compute SHA-256, determine page count, store privately.
-
-    Returns:
-        (safe_filename, mime_type, storage_key, sha256_hex, size_bytes, page_count)
-    """
+    """Validate uploaded bytes, compute SHA-256, encrypt via AES-256-GCM, and store privately."""
     if not content:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -112,7 +197,7 @@ def validate_and_store_upload(
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"File extension '{ext or '(none)'}' is not permitted. Allowed: PDF, PNG, JPG, TXT, CSV, MD.",
+            detail=f"File extension '{ext or '(none)'}' is not permitted. Allowed: PDF, PNG, JPG, TXT, CSV, MD, DOCX.",
         )
 
     verified_mime = _detect_magic_mime(ext, content)
@@ -136,6 +221,10 @@ def validate_and_store_upload(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Corrupted or unreadable image file.",
             ) from exc
+    elif verified_mime == DOCX_MIME:
+        lines = _extract_docx_lines(content)
+        lines_per_page = 40
+        page_count = max(1, (len(lines) + lines_per_page - 1) // lines_per_page)
     elif verified_mime in TEXT_MIMES:
         text_str = content.decode("utf-8")
         lines = text_str.splitlines() or [""]
@@ -146,9 +235,9 @@ def validate_and_store_upload(
     storage_key = f"{uuid.uuid4()}.blob"
     dest_path = _resolve_safe_path(storage_key)
 
-    # Atomic write via temp file then replace
+    encrypted_payload = _encrypt_blob(content)
     tmp_path = dest_path.with_suffix(".tmp")
-    tmp_path.write_bytes(content)
+    tmp_path.write_bytes(encrypted_payload)
     tmp_path.replace(dest_path)
 
     return safe_filename, verified_mime, storage_key, sha256_hex, len(content), page_count
@@ -166,30 +255,36 @@ def _resolve_safe_path(storage_key: str) -> Path:
 
 
 def read_private_bytes(storage_key: str) -> bytes:
-    """Read raw file bytes from private storage."""
+    """Read and AES-256-GCM decrypt private file bytes."""
     path = _resolve_safe_path(storage_key)
     if not path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document payload missing from private storage.",
         )
-    return path.read_bytes()
+    try:
+        return _decrypt_blob(path.read_bytes())
+    except (InvalidTag, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Encrypted storage integrity check failed.",
+        ) from exc
 
 
 def compute_stored_sha256(storage_key: str) -> str | None:
-    """Recompute SHA-256 of the file currently stored on disk."""
+    """Decrypt stored blob and recompute SHA-256 checksum (returns None if missing or tampered)."""
     path = _resolve_safe_path(storage_key)
     if not path.is_file():
         return None
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(65536):
-            h.update(chunk)
-    return h.hexdigest()
+    try:
+        plaintext = _decrypt_blob(path.read_bytes())
+    except (InvalidTag, ValueError):
+        return None
+    return hashlib.sha256(plaintext).hexdigest()
 
 
 def shred_private_blob(storage_key: str) -> None:
-    """Delete private file from disk when a document is deleted."""
+    """Delete encrypted private file from disk when a document is deleted."""
     path = _resolve_safe_path(storage_key)
     if path.is_file():
         path.unlink(missing_ok=True)
@@ -198,7 +293,6 @@ def shred_private_blob(storage_key: str) -> None:
 def _apply_watermark(image: Image.Image, watermark_text: str) -> bytes:
     """Stamp a subtle diagonal semi-transparent viewer watermark and export fresh PNG."""
     base = ImageOps.exif_transpose(image).convert("RGBA")
-    # Constrain max preview dimension for memory safety
     base.thumbnail((1600, 2200), Image.Resampling.LANCZOS)
 
     overlay = Image.new("RGBA", base.size, (255, 255, 255, 0))
@@ -261,18 +355,22 @@ def render_preview_text_page(
     mime_type: str,
     page_number: int,
 ) -> tuple[str, int]:
-    """Return a bounded UTF-8 text slice for text-based confidential documents."""
-    if mime_type not in TEXT_MIMES:
+    """Return a bounded UTF-8 text slice for text or DOCX documents."""
+    if mime_type not in PREVIEW_TEXT_MIMES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Text preview is only supported for text documents.",
+            detail="Text preview is only supported for text and DOCX documents.",
         )
 
     raw = read_private_bytes(storage_key)
-    lines = raw.decode("utf-8", errors="replace").splitlines() or [""]
-    lines_per_page = 60
-    total_pages = max(1, (len(lines) + lines_per_page - 1) // lines_per_page)
+    if mime_type == DOCX_MIME:
+        lines = _extract_docx_lines(raw)
+        lines_per_page = 40
+    else:
+        lines = raw.decode("utf-8", errors="replace").splitlines() or [""]
+        lines_per_page = 60
 
+    total_pages = max(1, (len(lines) + lines_per_page - 1) // lines_per_page)
     if page_number < 1 or page_number > total_pages:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
