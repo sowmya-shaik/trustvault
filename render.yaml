@@ -45,4 +45,4 @@ services:
         fromService:
           type: web
           name: trustvault-api
-          property: host
+          envVarKey: RENDER_EXTERNAL_URL

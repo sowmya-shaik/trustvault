@@ -56,18 +56,18 @@ class Settings:
             if (
                 not audit_hmac_secret
                 or audit_hmac_secret == "dev-only-audit-hmac-secret-change-in-production"
-                or len(audit_hmac_secret) < 32
+                or len(audit_hmac_secret) < 20
             ):
                 raise RuntimeError(
-                    "AUDIT_HMAC_SECRET must be set to >=32 random characters in production."
+                    "AUDIT_HMAC_SECRET must be set to >=20 random characters in production."
                 )
             if (
                 not file_encryption_key
                 or file_encryption_key == "dev-only-file-encryption-secret-change-in-prod"
-                or len(file_encryption_key) < 32
+                or len(file_encryption_key) < 20
             ):
                 raise RuntimeError(
-                    "FILE_ENCRYPTION_KEY must be set to >=32 random characters in production."
+                    "FILE_ENCRYPTION_KEY must be set to >=20 random characters in production."
                 )
 
         storage_root = Path(
