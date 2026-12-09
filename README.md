@@ -66,11 +66,11 @@ trustvault/
 │   ├── requirements.txt
 │   └── seed_demo.py
 ├── frontend/
-│   ├── src/app/                  # /, /dashboard, /security
+│   ├── src/app/                  # /, /dashboard, /documents/[id], /security, /api/[...path]
 │   ├── src/components/           # Navbar, ShareModal, DocumentViewerModal, AuditDrawer
 │   ├── src/lib/                  # Typed API client & TypeScript models
 │   ├── Dockerfile
-│   └── next.config.ts            # Same-origin /api/* proxy
+│   └── next.config.ts            # Runtime API proxy lives in src/app/api/[...path]/route.ts
 ├── docker-compose.yml
 ├── .env.example
 ├── THREATS.md
@@ -110,14 +110,14 @@ docker compose up --build
 ## 5. Environment Variables
 
 See [`.env.example`](.env.example):
-- `APP_ENV`: `development` or `production` (enforces non-default `AUDIT_HMAC_SECRET` in production).
+- `APP_ENV`: `development` or `production` (enforces non-default `AUDIT_HMAC_SECRET` and `FILE_ENCRYPTION_KEY` `>= 20` chars in production).
 - `DATABASE_URL`: PostgreSQL connection string (`postgresql+psycopg://...`) or SQLite fallback.
-- `AUDIT_HMAC_SECRET`: Minimum 32-character secret key used to sign the `audit_logs` hash chain.
-- `FILE_ENCRYPTION_KEY`: Minimum 32-character secret key used for AES-256-GCM encryption at rest.
+- `AUDIT_HMAC_SECRET`: Random secret key (`>= 20` chars) used to sign the `audit_logs` hash chain.
+- `FILE_ENCRYPTION_KEY`: Random secret key (`>= 20` chars) used to derive the KEK for per-file AES-256-GCM envelope encryption (`TVENV1`).
 - `AUDIT_WEBHOOK_URL`: Optional external SIEM/WORM webhook endpoint receiving committed audit records.
 - `COOKIE_SECURE`: Set `true` behind HTTPS in production.
 - `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD`: Optional initial `ADMIN` account created on startup.
-- `BACKEND_URL`: Target backend URL used by Next.js `/api/*` proxy (`next.config.ts`).
+- `BACKEND_URL`: Target backend URL used at runtime by `frontend/src/app/api/[...path]/route.ts`.
 
 ---
 
@@ -132,7 +132,18 @@ cd backend
 Verify a running local or deployed server end-to-end:
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe scripts\verify_live_gates.py --base-url http://127.0.0.1:8000
+.\.venv\Scripts\python.exe scripts\verify_live_gates.py --base-url https://trustvault-web-s145.onrender.com
+```
+
+### Live Deployed Verification (`https://trustvault-web-s145.onrender.com`)
+Verified on `2026-12-09` against the live Render + PostgreSQL deployment:
+```text
+LIVE_HEALTH=200 {"status":"ok","service":"trustvault-api"}
+[PASS] G1 - Server-Side Authorization & IDOR: Anon=401, Outsider=403
+[PASS] G3 - View vs Download Enforcement: Preview=PNG 200, Download=403
+[PASS] G4 - Owner-Only Control: Recipient share/delete=403
+[PASS] G2 - Immediate Revocation: Post-revoke page2/download=403
+[PASS] G5 - Tamper-Evident Audit Trail: Logged actions=12, mutation=405
 ```
 
 ---
@@ -154,17 +165,15 @@ Suggested live demo sequence:
 
 ---
 
-## 8. Deployment Guide (Render + Neon/Postgres + Vercel)
+## 8. Deployment Guide (Render Blueprint / Docker / Vercel)
 
-1. Provision PostgreSQL (Neon / Supabase / Render Postgres).
-2. Deploy `backend/` on Render/Railway (`alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`) with `APP_ENV=production`, `DATABASE_URL`, `AUDIT_HMAC_SECRET`, `COOKIE_SECURE=true`, and `ADMIN_BOOTSTRAP_*` env vars.
-3. Deploy `frontend/` on Vercel with `BACKEND_URL=https://<your-backend-url>`.
-4. Run `python scripts/verify_live_gates.py --base-url https://<your-vercel-url>` and test manually in an incognito browser session.
+- **One-Click Render Blueprint (`render.yaml`)**: Provisions `trustvault-db` (PostgreSQL), `trustvault-api` (FastAPI + Alembic migrations), and `trustvault-web` (Next.js runtime proxy wired via `RENDER_EXTERNAL_URL`).
+- **Live URL:** **https://trustvault-web-s145.onrender.com**
 
 ---
 
 ## 9. Known Limitations
 
 - **Client Screen Capture**: Server-rendered watermarked previews prevent raw file extraction for `VIEW` users, but cannot stop physical camera photos or OS screenshots.
-- **Single-Host Blob Storage**: Local disk `STORAGE_ROOT` requires a persistent volume in single-node hosting or swapping `storage.py` to private S3/R2 object storage (still proxied through FastAPI, never pre-signed URLs) for multi-instance horizontal scaling.
-- **Superuser Compromise**: DB triggers + HMAC chaining detect and block app-level tampering, but shipping logs to external WORM storage is needed to defend against full DB superuser + env-secret compromise.
+- **Single-Host Blob Storage**: Blobs use per-file AES-256-GCM envelope encryption (`TVENV1`) on private disk (`STORAGE_ROOT`), which requires a persistent volume on single-node hosting or swapping `storage.py` to private S3/R2 object storage + cloud KMS for multi-replica scaling.
+- **External WORM SIEM & Redis Rate Limiting**: Database triggers + HMAC-SHA256 chaining + out-of-band `audit_mirror.jsonl` cross-verification detect local tampering, and `AUDIT_WEBHOOK_URL` supports shipping to an external WORM store; provisioning an external S3 Object Lock SIEM, Redis-backed distributed rate limiting, and SMTP email reset flows remain future production enhancements.

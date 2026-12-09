@@ -18,7 +18,10 @@ This log documents the real phased engineering prompts, design decisions, reject
    - *Prompt focus*: Implemented centralized authorization guard (`authorize_document_action`), magic-byte upload validation, PyMuPDF/Pillow watermarked preview renderer, atomic `SHARE`/`REVOKE`, and serialized HMAC-SHA256 audit logging.
 
 4. **Phase 9–10 (Dashboard UI & Adversarial Security Testing)**:
-   - *Prompt focus*: Built enterprise Dark/Light dashboard, viewer modal, share/revoke modal, audit timeline drawer, and security analytics page; ran `pytest` adversarial suite (`test_security_gates.py`).
+   - *Prompt focus*: Built enterprise Dark/Light dashboard, viewer modal, share/revoke modal, audit timeline drawer, protected `/documents/[id]` route, and security analytics page; ran `pytest` adversarial suite (`test_security_gates.py`, `test_analytics_and_integrity.py`).
+
+5. **Phase 11–12 (Hardening Upgrades, Render Cloud Deployment & Live Proxy Fix)**:
+   - *Prompt focus*: Added per-file AES-256-GCM envelope encryption (`TVENV1`), safe ZIP/XML `.docx` preview extraction, out-of-band `audit_mirror.jsonl` cross-verification, password rotation with automatic other-session revocation, and `render.yaml` Blueprint deployment (`trustvault-db` + `trustvault-api` + `trustvault-web`). Verified live G1–G5 gates against `https://trustvault-web-s145.onrender.com`.
 
 ---
 
@@ -31,7 +34,9 @@ This log documents the real phased engineering prompts, design decisions, reject
 | **Duplicate `VIEW` audit logs** | Logging `VIEW` inside the file/page fetch endpoint. | Violates **G5** ("exactly one audit entry"): scrolling a 5-page PDF or HTTP range requests creates 5+ `VIEW` rows. | `POST /view-session` creates **1** `VIEW` audit row when opening a document; `/preview/pages/{n}` re-verifies live DB permissions without creating duplicate `VIEW` entries. |
 | **Document deletion breaking `audit_logs`** | Standard `ON DELETE CASCADE` on foreign keys. | Deleting a document would erase its audit logs (**G5 failure**) and break the hash chain. | Used soft-delete (`status = 'DELETED'`) + `ON DELETE RESTRICT` on `audit_logs.document_id` + physical blob shredding on disk (`shred_private_blob`). |
 | **SQLite `seq_num` race condition (caught in testing!)** | Holding a Python lock only around `db.flush()` before `db.commit()`. | Running `test_concurrent_access_and_revocation_chain_stays_linear` failed with `UNIQUE constraint failed: audit_logs.seq_num` because snapshot isolation read stale `last_seq`. | Added `BEGIN IMMEDIATE` on SQLite engine transactions (`database.py`) and `SELECT ... FOR UPDATE` on PostgreSQL, plus single-connection `db.rollback()` before `ACCESS_DENIED` logging. |
-| **`.test` TLD rejected by Pydantic `EmailStr`** | Seeding `admin@trustvault.test` in pytest fixtures. | `email-validator` rejects RFC 2606 `.test` reserved domains with HTTP `422`. | Changed test admin fixture email to `admin@trustvault.com` and verified all 8 tests pass cleanly. |
+| **`.test` TLD rejected by Pydantic `EmailStr`** | Seeding `admin@trustvault.test` in pytest fixtures. | `email-validator` rejects RFC 2606 `.test` reserved domains with HTTP `422`. | Changed test admin fixture email to `admin@trustvault.com` and verified all tests pass cleanly. |
+| **Inconsistent 8-char login validation** | `LoginRequest` allowed `min_length=1` while form relied on browser tooltips. | Submitting `< 8` character passwords on Sign In did not enforce/display the 8-character policy consistently. | Enforced `min_length=8` on `LoginRequest`, added uppercase/lowercase/digit validation on `SignupRequest`, added `noValidate` inline alerts + 4-rule strength meter in `page.tsx`. |
+| **Render Free Tier `500` proxy failure** | Using `fromService: { property: host }` in `render.yaml` + build-time `next.config.ts` `rewrites()`. | Render Free Web Services block inbound private network traffic on `host`, and build-time rewrites freeze `BACKEND_URL`. | Replaced `rewrites()` with a runtime Next.js App Router proxy (`frontend/src/app/api/[...path]/route.ts`) forwarding cookies/streams dynamically, switched `render.yaml` to `envVarKey: RENDER_EXTERNAL_URL`, and adjusted `config.py` secret checks (`>= 20` chars) for Render `generateValue`. |
 
 ---
 
