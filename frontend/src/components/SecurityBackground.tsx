@@ -74,30 +74,25 @@ export function SecurityBackground() {
         </svg>
       </div>
 
-      {/* Bottom-left Shield Crest & Circuit Security Network */}
-      <div className="absolute -bottom-20 -left-20 h-[440px] w-[440px] text-sky-500/[0.11] dark:text-teal-400/[0.11]">
+      {/* Bottom-left Identity Vault Shield + Vault Door + Fingerprint Keyhole Network */}
+      <div className="absolute -bottom-20 -left-20 h-[440px] w-[440px] text-sky-500/[0.11] dark:text-teal-400/[0.12]">
         <svg className="h-full w-full" viewBox="0 0 260 260" fill="none">
           {/* Shield blueprint */}
           <path
             d="M130 34 L198 62 V126 C198 172 168 206 130 226 C92 206 62 172 62 126 V62 L130 34 Z"
             stroke="currentColor"
-            strokeWidth="1.2"
+            strokeWidth="1.4"
           />
-          <path
-            d="M130 52 L182 74 V124 C182 160 158 188 130 205 C102 188 78 160 78 124 V74 L130 52 Z"
-            stroke="currentColor"
-            strokeWidth="0.8"
-            strokeDasharray="4 4"
-          />
-          {/* Keyhole & Check inside shield */}
-          <circle cx="130" cy="116" r="18" stroke="currentColor" strokeWidth="1.1" />
-          <path
-            d="M122 116 l5 5 l11 -11"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <circle cx="130" cy="128" r="46" stroke="currentColor" strokeWidth="1.3" />
+          {/* Left hinge & right 3-spoke vault wheel */}
+          <rect x="76" y="106" width="8" height="44" rx="3" stroke="currentColor" strokeWidth="1.2" />
+          <circle cx="176" cy="128" r="6" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M176 128 l16 -14 M176 128 l16 14 M176 128 h-16" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          {/* Fingerprint arcs & Keyhole */}
+          <path d="M106 132 c0 -18 10 -28 24 -28 c12 0 20 7 23 16" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M113 138 c0 -13 7 -21 17 -21 c8 0 14 5 16 12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          <circle cx="130" cy="130" r="6" stroke="currentColor" strokeWidth="1.3" />
+          <path d="M126 135 h8 l3 16 h-14 z" stroke="currentColor" strokeWidth="1.3" />
           {/* Circuit traces */}
           <path
             d="M20 90 H62 M198 90 H245 M28 158 H70 M190 158 H242 M130 12 V34"

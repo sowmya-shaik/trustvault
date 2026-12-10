@@ -7,11 +7,11 @@ import {
   FileLock2,
   LogOut,
   Moon,
-  ShieldCheck,
   Sun,
 } from "lucide-react";
 import { useAuth } from "./AuthContext";
 import { useTheme } from "./ThemeProvider";
+import { TrustVaultLogo } from "./TrustVaultLogo";
 
 export function Navbar() {
   const { user, logout } = useAuth();
@@ -29,9 +29,7 @@ export function Navbar() {
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-8">
           <Link href={user ? "/dashboard" : "/"} className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-600 text-white shadow-sm">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
+            <TrustVaultLogo size="md" animated className="text-[var(--tv-text)]" />
             <div>
               <span className="text-lg font-semibold tracking-tight">TrustVault</span>
               <span className="ml-2 hidden rounded-full border border-teal-500/30 bg-teal-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-teal-600 dark:text-teal-400 sm:inline-block">

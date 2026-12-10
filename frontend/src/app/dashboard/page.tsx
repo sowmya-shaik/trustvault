@@ -34,6 +34,7 @@ import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { Navbar } from "@/components/Navbar";
 import { SecurityBackground } from "@/components/SecurityBackground";
 import { ShareModal } from "@/components/ShareModal";
+import { TrustVaultLogo } from "@/components/TrustVaultLogo";
 import { api, ApiError } from "@/lib/api";
 import type { DocumentSummary, IntegrityVerifyResponse } from "@/lib/types";
 
@@ -357,15 +358,20 @@ export default function DashboardPage() {
         {/* Posture KPI Cards + Animated Dropzone Uploader */}
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-5">
-            <div className="tv-animate-in">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-teal-500">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                HttpOnly Session Active • Zero Public URLs
+            <div className="tv-animate-in flex items-center gap-3.5">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-teal-500/30 bg-[var(--tv-surface)] shadow-md">
+                <TrustVaultLogo size="lg" animated className="text-[var(--tv-text)]" />
               </div>
-              <h1 className="mt-2 text-2xl font-bold tracking-tight">Vault Command Center</h1>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--tv-text-muted)]">
-                Uploads start private by default with per-file AES-256-GCM envelope encryption.
-              </p>
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-teal-500">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  HttpOnly Session Active • Zero Public URLs
+                </div>
+                <h1 className="mt-1.5 text-2xl font-bold tracking-tight">Vault Command Center</h1>
+                <p className="mt-0.5 text-xs leading-relaxed text-[var(--tv-text-muted)]">
+                  Uploads start private by default with per-file AES-256-GCM envelope encryption.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">

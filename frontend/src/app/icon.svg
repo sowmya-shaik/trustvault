@@ -1,0 +1,20 @@
+<svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="120" height="120" rx="26" fill="#060d1c" />
+  <path
+    d="M60 12 L100 27 V58 C100 84 83 101 60 110 C37 101 20 84 20 58 V27 Z"
+    stroke="#14b8a6"
+    stroke-width="6.5"
+    stroke-linejoin="round"
+    fill="rgba(20, 184, 166, 0.12)"
+  />
+  <circle cx="60" cy="61" r="25" stroke="#2dd4bf" stroke-width="5" />
+  <rect x="27" y="48" width="6" height="26" rx="2.5" fill="#2dd4bf" />
+  <line x1="86" y1="61" x2="96" y2="51" stroke="#2dd4bf" stroke-width="4" stroke-linecap="round" />
+  <line x1="86" y1="61" x2="96" y2="71" stroke="#2dd4bf" stroke-width="4" stroke-linecap="round" />
+  <line x1="86" y1="61" x2="77" y2="61" stroke="#2dd4bf" stroke-width="4" stroke-linecap="round" />
+  <circle cx="86" cy="61" r="4.5" fill="#2dd4bf" />
+  <path d="M45 63 C45 52 52 45 60 45 C67 45 72 49 74 55" stroke="#eef4ff" stroke-width="2.6" stroke-linecap="round" />
+  <path d="M50 67 C50 56 54.5 50 60 50 C65 50 68.5 53 70 58" stroke="#eef4ff" stroke-width="2.6" stroke-linecap="round" />
+  <circle cx="60" cy="61.5" r="4.2" fill="#2dd4bf" />
+  <path d="M57.6 64.2 L62.4 64.2 L64.3 74.5 H55.7 Z" fill="#2dd4bf" />
+</svg>
