@@ -7,6 +7,7 @@ import { ArrowLeft, Lock, ShieldAlert } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { Navbar } from "@/components/Navbar";
+import { SecurityBackground } from "@/components/SecurityBackground";
 import { api, ApiError } from "@/lib/api";
 import type { DocumentSummary } from "@/lib/types";
 
@@ -57,10 +58,11 @@ export default function ProtectedDocumentPage() {
   }, [authLoading, user, docId]);
 
   return (
-    <div className="min-h-screen bg-[var(--tv-bg)] tv-grid-bg">
+    <div className="relative min-h-screen overflow-x-hidden bg-[var(--tv-bg)] tv-grid-bg">
+      <SecurityBackground />
       <Navbar />
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="relative z-10 mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between">
           <Link
             href={user ? "/dashboard" : "/"}

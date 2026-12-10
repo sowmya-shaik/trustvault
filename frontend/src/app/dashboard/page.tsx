@@ -32,6 +32,7 @@ import { AuditDrawer } from "@/components/AuditDrawer";
 import { useAuth } from "@/components/AuthContext";
 import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { Navbar } from "@/components/Navbar";
+import { SecurityBackground } from "@/components/SecurityBackground";
 import { ShareModal } from "@/components/ShareModal";
 import { api, ApiError } from "@/lib/api";
 import type { DocumentSummary, IntegrityVerifyResponse } from "@/lib/types";
@@ -250,10 +251,11 @@ export default function DashboardPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[var(--tv-bg)] tv-grid-bg">
+    <div className="relative min-h-screen overflow-x-hidden bg-[var(--tv-bg)] tv-grid-bg">
+      <SecurityBackground />
       <Navbar />
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="relative z-10 mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         {/* Email Identity Verification Security Strip */}
         {!user.email_verified ? (
           <section className="tv-animate-in rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 shadow-sm backdrop-blur-sm sm:p-5">

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Navbar } from "@/components/Navbar";
+import { SecurityBackground } from "@/components/SecurityBackground";
 import { api, ApiError } from "@/lib/api";
 
 type MatrixRole = "OWNER" | "VIEW" | "DOWNLOAD" | "REVOKED" | "ADMIN";
@@ -217,19 +218,8 @@ export default function HomePage() {
   const activeStage = PIPELINE_STAGES[activeStageIdx];
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[var(--tv-bg)] tv-grid-bg">
-      {/* Subtle Architectural Vault Dial SVG Watermark */}
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none fixed -left-36 top-20 h-[460px] w-[460px] text-teal-500/[0.06] dark:text-teal-400/[0.07]"
-        viewBox="0 0 200 200"
-        fill="none"
-      >
-        <circle cx="100" cy="100" r="92" stroke="currentColor" strokeWidth="0.8" strokeDasharray="4 4" />
-        <circle cx="100" cy="100" r="72" stroke="currentColor" strokeWidth="1" />
-        <circle cx="100" cy="100" r="48" stroke="currentColor" strokeWidth="0.8" strokeDasharray="2 3" />
-        <path d="M100 8v20M100 172v20M8 100h20M172 100h20" stroke="currentColor" strokeWidth="1.2" />
-      </svg>
+    <div className="relative min-h-screen overflow-x-hidden bg-[var(--tv-bg)] tv-grid-bg">
+      <SecurityBackground />
 
       <Navbar />
 

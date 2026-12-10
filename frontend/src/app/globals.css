@@ -100,3 +100,90 @@ code, pre, .font-mono {
   background-size: 200% 100%;
   animation: tvShimmer 1.4s linear infinite;
 }
+
+@keyframes tvSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tvSpinRev {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes tvBgScan {
+  0% {
+    transform: translateY(-15vh);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(105vh);
+    opacity: 0;
+  }
+}
+
+@keyframes tvFloatSlow {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes tvNodePulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.tv-spin-slow {
+  animation: tvSpin 48s linear infinite;
+}
+
+.tv-spin-reverse {
+  animation: tvSpinRev 34s linear infinite;
+}
+
+.tv-bg-scan {
+  animation: tvBgScan 11s ease-in-out infinite;
+}
+
+.tv-float-slow {
+  animation: tvFloatSlow 6s ease-in-out infinite;
+}
+
+.tv-node-pulse {
+  animation: tvNodePulse 3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-spin-slow,
+  .tv-spin-reverse,
+  .tv-bg-scan,
+  .tv-float-slow,
+  .tv-node-pulse,
+  .tv-animate-in,
+  .tv-shimmer-bar {
+    animation: none !important;
+  }
+}

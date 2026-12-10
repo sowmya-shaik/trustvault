@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Navbar } from "@/components/Navbar";
+import { SecurityBackground } from "@/components/SecurityBackground";
 import { api, ApiError } from "@/lib/api";
 import type {
   AnalyticsResponse,
@@ -178,10 +179,11 @@ export default function SecurityPage() {
   const ringOffset = ringCircumference * (1 - integrityScore / 100);
 
   return (
-    <div className="min-h-screen bg-[var(--tv-bg)] tv-grid-bg">
+    <div className="relative min-h-screen overflow-x-hidden bg-[var(--tv-bg)] tv-grid-bg">
+      <SecurityBackground />
       <Navbar />
 
-      <main className="mx-auto max-w-7xl space-y-7 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="relative z-10 mx-auto max-w-7xl space-y-7 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">
