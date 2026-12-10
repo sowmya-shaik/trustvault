@@ -144,7 +144,8 @@ export default function HomePage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [selectedRole, setSelectedRole] = useState<MatrixRole>("VIEW");
-  const [activeStageIdx, setActiveStageIdx] = useState<number>(2);
+  const [activeStageIdx, setActiveStageIdx] = useState<number>(0);
+  const [pauseSlide, setPauseSlide] = useState(false);
 
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -158,6 +159,14 @@ export default function HomePage() {
       router.replace("/dashboard");
     }
   }, [loading, user, router]);
+
+  useEffect(() => {
+    if (pauseSlide) return;
+    const timer = setInterval(() => {
+      setActiveStageIdx((prev) => (prev + 1) % PIPELINE_STAGES.length);
+    }, 4200);
+    return () => clearInterval(timer);
+  }, [pauseSlide]);
 
   const pwChecks = useMemo(() => {
     const hasMinLen = password.length >= 8;
@@ -223,7 +232,23 @@ export default function HomePage() {
 
       <Navbar />
 
-      <main className="relative z-10 mx-auto grid max-w-7xl items-start gap-8 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-10">
+      {/* Continuous Sliding Cryptographic Security Ticker */}
+      <div className="tv-marquee-wrap relative z-10 overflow-hidden border-b border-[var(--tv-border)] bg-[var(--tv-surface)]/75 py-1.5 backdrop-blur-sm">
+        <div className="tv-marquee-track gap-8 text-[11px] font-mono text-[var(--tv-text-muted)]">
+          {[0, 1].map((dup) => (
+            <div key={dup} className="flex shrink-0 items-center gap-8 pr-8">
+              <span className="text-teal-500">● AES-256-GCM ENVELOPE (TVENV1)</span>
+              <span>● ZERO PUBLIC FILE URLS</span>
+              <span className="text-sky-500">● WATERMARKED VIEW ISOLATION (G3)</span>
+              <span>● INSTANT LINK REVOCATION (G2)</span>
+              <span className="text-emerald-500">● HMAC-SHA256 AUDIT CHAIN (G5)</span>
+              <span>● 6-DIGIT EMAIL OTP GUARD</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <main className="relative z-10 mx-auto grid max-w-7xl items-start gap-8 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-9">
         {/* Left: Visual Cryptographic Pipeline + Interactive Policy Simulator */}
         <section className="space-y-5 lg:col-span-7">
           <div className="inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-3.5 py-1 text-xs font-semibold text-teal-600 dark:text-teal-400">
@@ -245,8 +270,12 @@ export default function HomePage() {
             to inspect live enforcement.
           </p>
 
-          {/* Interactive 5-Stage Security Custody Pipeline */}
-          <div className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)]/95 p-4 shadow-lg backdrop-blur-md sm:p-5">
+          {/* Auto-Sliding 5-Stage Security Custody Carousel */}
+          <div
+            onMouseEnter={() => setPauseSlide(true)}
+            onMouseLeave={() => setPauseSlide(false)}
+            className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)]/95 p-4 shadow-lg backdrop-blur-md sm:p-5"
+          >
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--tv-text-muted)]">
                 <Layers className="h-4 w-4 text-teal-500" />
@@ -265,9 +294,9 @@ export default function HomePage() {
                     key={stage.step}
                     type="button"
                     onClick={() => setActiveStageIdx(idx)}
-                    className={`group relative rounded-xl border p-2 text-left transition sm:p-2.5 ${
+                    className={`group relative rounded-xl border p-2 text-left transition-all duration-300 sm:p-2.5 ${
                       selected
-                        ? "border-teal-500 bg-teal-500/12 shadow-sm"
+                        ? "border-teal-500 bg-teal-500/12 shadow-sm scale-[1.02]"
                         : "border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/60 hover:border-teal-500/40"
                     }`}
                   >
@@ -291,19 +320,32 @@ export default function HomePage() {
               })}
             </div>
 
-            <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/50 px-3.5 py-2.5">
-              {activeStageIdx === 0 ? (
-                <UploadCloud className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
-              ) : activeStageIdx === 1 ? (
-                <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
-              ) : (
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
-              )}
-              <div>
-                <p className="text-xs font-bold">{activeStage.title}</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--tv-text-muted)]">
-                  {activeStage.detail}
-                </p>
+            {/* Horizontal Sliding Track */}
+            <div className="mt-3 overflow-hidden rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/50">
+              <div
+                className="flex transition-transform duration-500 ease-out"
+                style={{ transform: `translateX(-${activeStageIdx * 100}%)` }}
+              >
+                {PIPELINE_STAGES.map((stage, idx) => (
+                  <div
+                    key={stage.step}
+                    className="flex w-full shrink-0 items-start gap-2.5 px-3.5 py-2.5"
+                  >
+                    {idx === 0 ? (
+                      <UploadCloud className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
+                    ) : idx === 1 ? (
+                      <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
+                    ) : (
+                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
+                    )}
+                    <div>
+                      <p className="text-xs font-bold">{stage.title}</p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--tv-text-muted)]">
+                        {stage.detail}
+                      </p>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -380,16 +422,22 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="mb-5 grid grid-cols-2 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)] p-1">
+            <div className="relative mb-5 grid grid-cols-2 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)] p-1">
+              <div
+                aria-hidden="true"
+                className={`absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg bg-[var(--tv-surface)] shadow-xs transition-transform duration-300 ease-out ${
+                  mode === "signup" ? "translate-x-full" : "translate-x-0"
+                }`}
+              />
               <button
                 type="button"
                 onClick={() => {
                   setMode("login");
                   setError(null);
                 }}
-                className={`rounded-lg py-2 text-sm font-semibold transition ${
+                className={`relative z-10 rounded-lg py-2 text-sm font-semibold transition-colors ${
                   mode === "login"
-                    ? "bg-[var(--tv-surface)] text-[var(--tv-text)] shadow-xs"
+                    ? "text-[var(--tv-text)]"
                     : "text-[var(--tv-text-muted)]"
                 }`}
               >
@@ -401,9 +449,9 @@ export default function HomePage() {
                   setMode("signup");
                   setError(null);
                 }}
-                className={`rounded-lg py-2 text-sm font-semibold transition ${
+                className={`relative z-10 rounded-lg py-2 text-sm font-semibold transition-colors ${
                   mode === "signup"
-                    ? "bg-[var(--tv-surface)] text-[var(--tv-text)] shadow-xs"
+                    ? "text-[var(--tv-text)]"
                     : "text-[var(--tv-text-muted)]"
                 }`}
               >

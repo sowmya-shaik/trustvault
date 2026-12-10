@@ -256,6 +256,21 @@ export default function DashboardPage() {
       <SecurityBackground />
       <Navbar />
 
+      {/* Live Security Telemetry Marquee */}
+      <div className="tv-marquee-wrap relative z-10 overflow-hidden border-b border-[var(--tv-border)] bg-[var(--tv-surface)]/75 py-1.5 backdrop-blur-sm">
+        <div className="tv-marquee-track gap-8 font-mono text-[11px] text-[var(--tv-text-muted)]">
+          {[0, 1].map((dup) => (
+            <div key={dup} className="flex shrink-0 items-center gap-8 pr-8">
+              <span className="text-teal-500">● SERVER AUTHZ GUARD ACTIVE (G1–G4)</span>
+              <span>● ZERO PUBLIC STORAGE PATHS</span>
+              <span className="text-sky-500">● LIVE PER-PAGE REVOCATION CHECK</span>
+              <span>● PER-FILE TVENV1 AES-256-GCM</span>
+              <span className="text-emerald-500">● APPEND-ONLY HMAC-SHA256 AUDIT (G5)</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <main className="relative z-10 mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         {/* Email Identity Verification Security Strip */}
         {!user.email_verified ? (
@@ -517,16 +532,22 @@ export default function DashboardPage() {
         <section className="tv-animate-in rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--tv-border)] px-6 py-4">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)] p-1">
+              <div className="relative grid grid-cols-2 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)] p-1">
+                <div
+                  aria-hidden="true"
+                  className={`absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg bg-[var(--tv-surface)] shadow-xs transition-transform duration-300 ease-out ${
+                    tab === "shared" ? "translate-x-full" : "translate-x-0"
+                  }`}
+                />
                 <button
                   type="button"
                   onClick={() => {
                     setTab("owned");
                     setFilterChip("all");
                   }}
-                  className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                  className={`relative z-10 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
                     tab === "owned"
-                      ? "bg-[var(--tv-surface)] text-[var(--tv-text)] shadow-xs"
+                      ? "text-[var(--tv-text)]"
                       : "text-[var(--tv-text-muted)]"
                   }`}
                 >
@@ -538,9 +559,9 @@ export default function DashboardPage() {
                     setTab("shared");
                     setFilterChip("all");
                   }}
-                  className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                  className={`relative z-10 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
                     tab === "shared"
-                      ? "bg-[var(--tv-surface)] text-[var(--tv-text)] shadow-xs"
+                      ? "text-[var(--tv-text)]"
                       : "text-[var(--tv-text-muted)]"
                   }`}
                 >

@@ -38,7 +38,7 @@ export function AuditDrawer({ doc, onClose }: AuditDrawerProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-xl flex-col border-l border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-2xl">
+      <div className="tv-slide-right flex h-full w-full max-w-xl flex-col border-l border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--tv-border)] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <History className="h-5 w-5 text-teal-500" />

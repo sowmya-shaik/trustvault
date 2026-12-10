@@ -125,7 +125,7 @@ export function ShareModal({ doc, onClose, onUpdated }: ShareModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="share-modal-title"
-        className="w-full max-w-2xl rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-2xl"
+        className="tv-modal-pop w-full max-w-2xl rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-2xl"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--tv-border)] px-6 py-4">
           <div>

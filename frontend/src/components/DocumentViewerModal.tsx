@@ -91,8 +91,8 @@ export function DocumentViewerModal({ doc, onClose, embedded = false }: Document
   };
 
   const containerClass = embedded
-    ? "flex min-h-[75vh] w-full flex-col rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-xl"
-    : `flex flex-col rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-2xl ${
+    ? "tv-animate-in flex min-h-[75vh] w-full flex-col rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-xl"
+    : `tv-modal-pop flex flex-col rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-2xl ${
         fullscreen ? "h-[96vh] w-[96vw]" : "h-[90vh] w-full max-w-5xl"
       }`;
 

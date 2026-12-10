@@ -176,6 +176,55 @@ code, pre, .font-mono {
   animation: tvNodePulse 3s ease-in-out infinite;
 }
 
+@keyframes tvMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes tvSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(48px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tvModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tv-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: tvMarquee 26s linear infinite;
+}
+
+.tv-marquee-wrap:hover .tv-marquee-track {
+  animation-play-state: paused;
+}
+
+.tv-slide-right {
+  animation: tvSlideRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tv-modal-pop {
+  animation: tvModalPop 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tv-spin-slow,
   .tv-spin-reverse,
@@ -183,7 +232,10 @@ code, pre, .font-mono {
   .tv-float-slow,
   .tv-node-pulse,
   .tv-animate-in,
-  .tv-shimmer-bar {
+  .tv-shimmer-bar,
+  .tv-marquee-track,
+  .tv-slide-right,
+  .tv-modal-pop {
     animation: none !important;
   }
 }
