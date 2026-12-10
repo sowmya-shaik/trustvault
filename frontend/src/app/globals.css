@@ -3,23 +3,25 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --tv-bg: #f4f7fb;
+  color-scheme: light;
+  --tv-bg: #f2f6fb;
   --tv-surface: #ffffff;
-  --tv-surface-muted: #eef2f7;
-  --tv-border: #dce4ef;
-  --tv-text: #0b1324;
-  --tv-text-muted: #4b5c77;
+  --tv-surface-muted: #e9eff7;
+  --tv-border: #d5e0ee;
+  --tv-text: #0a1324;
+  --tv-text-muted: #4b5d78;
   --tv-accent: #0f766e;
   --tv-accent-hover: #0d9488;
 }
 
 .dark {
-  --tv-bg: #050914;
-  --tv-surface: #0b1222;
-  --tv-surface-muted: #121c32;
-  --tv-border: #1e2d48;
-  --tv-text: #eef4ff;
-  --tv-text-muted: #8ea1bf;
+  color-scheme: dark;
+  --tv-bg: #040812;
+  --tv-surface: #0a1120;
+  --tv-surface-muted: #111b30;
+  --tv-border: #1b2a46;
+  --tv-text: #edf4ff;
+  --tv-text-muted: #8ea3c3;
   --tv-accent: #14b8a6;
   --tv-accent-hover: #2dd4bf;
 }
@@ -31,13 +33,33 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Vault Blueprint & Concentric Security Rings Backdrop */
 .tv-grid-bg {
+  position: relative;
+  background-color: var(--tv-bg);
   background-image:
-    radial-gradient(circle at 18% 12%, rgba(20, 184, 166, 0.12), transparent 38%),
-    radial-gradient(circle at 85% 20%, rgba(56, 189, 248, 0.08), transparent 34%),
-    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
-  background-size: auto, auto, 40px 40px, 40px 40px;
+    radial-gradient(circle at 14% 16%, rgba(20, 184, 166, 0.14), transparent 36%),
+    radial-gradient(circle at 86% 14%, rgba(56, 189, 248, 0.11), transparent 34%),
+    radial-gradient(circle at 50% 88%, rgba(16, 185, 129, 0.08), transparent 40%),
+    repeating-radial-gradient(
+      circle at 22% 30%,
+      rgba(20, 184, 166, 0.045) 0px,
+      rgba(20, 184, 166, 0.045) 1px,
+      transparent 1px,
+      transparent 64px
+    ),
+    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: auto, auto, auto, auto, 48px 48px, 48px 48px;
+}
+
+/* Prevent Chrome/Edge white autofill background in Dark & Light modes */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--tv-text);
+  -webkit-box-shadow: 0 0 0 1000px var(--tv-bg) inset;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 code, pre, .font-mono {

@@ -10,9 +10,12 @@ import {
   Eye,
   EyeOff,
   FileKey2,
+  KeyRound,
+  Layers,
   Lock,
   ShieldAlert,
   ShieldCheck,
+  UploadCloud,
   UserCheck,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
@@ -20,6 +23,49 @@ import { Navbar } from "@/components/Navbar";
 import { api, ApiError } from "@/lib/api";
 
 type MatrixRole = "OWNER" | "VIEW" | "DOWNLOAD" | "REVOKED" | "ADMIN";
+
+const PIPELINE_STAGES = [
+  {
+    step: "01",
+    title: "Magic-Byte Gate",
+    short: "Upload",
+    detail:
+      "Validates file signatures (%PDF-, PNG, JPEG, UTF-8, ZIP/XML for DOCX) and blocks HTML/SVG scripts or path traversal.",
+    gate: "F2",
+  },
+  {
+    step: "02",
+    title: "TVENV1 Envelope",
+    short: "Encrypt",
+    detail:
+      "Generates a random 256-bit DEK per file, encrypts bytes via AES-256-GCM, and wraps the DEK with the master KEK.",
+    gate: "At-Rest",
+  },
+  {
+    step: "03",
+    title: "Central AuthZ Guard",
+    short: "Authorize",
+    detail:
+      "authorize_document_action() checks live DB ownership, active share, and expiration on every API call—never trusting URLs.",
+    gate: "G1 + G2",
+  },
+  {
+    step: "04",
+    title: "View Isolation",
+    short: "Stream",
+    detail:
+      "VIEW receives server-rasterized watermarked PNG pages or text slices; /download returns 403 unless DOWNLOAD/OWNER.",
+    gate: "G3 + G4",
+  },
+  {
+    step: "05",
+    title: "HMAC Audit Chain",
+    short: "Verify",
+    detail:
+      "Append-only DB triggers + serialized HMAC-SHA256 hash chaining + out-of-band JSONL mirror detect any log tampering.",
+    gate: "G5",
+  },
+];
 
 const MATRIX_DETAILS: Record<
   MatrixRole,
@@ -34,7 +80,7 @@ const MATRIX_DETAILS: Record<
     label: "Document Owner",
     badge: "Full Custody",
     summary:
-      "Uploads stay private by default. Owner controls sharing, revocation, audit inspection, and shredding.",
+      "Uploads stay private by default. Owner controls sharing, instant revocation, audit inspection, and shredding.",
     rules: [
       { label: "View watermarked preview", allowed: true },
       { label: "Download original file bytes", allowed: true },
@@ -43,7 +89,7 @@ const MATRIX_DETAILS: Record<
     ],
   },
   VIEW: {
-    label: "View-Only Recipient",
+    label: "View-Only",
     badge: "G3 Enforced",
     summary:
       "Receives server-rasterized watermarked PNG pages or bounded UTF-8 text. Original binary never leaves server.",
@@ -55,7 +101,7 @@ const MATRIX_DETAILS: Record<
     ],
   },
   DOWNLOAD: {
-    label: "Download Recipient",
+    label: "Downloader",
     badge: "G4 Bounded",
     summary:
       "Authorized to download original file with SHA-256 verification, but blocked from sharing or deleting.",
@@ -97,6 +143,7 @@ export default function HomePage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [selectedRole, setSelectedRole] = useState<MatrixRole>("VIEW");
+  const [activeStageIdx, setActiveStageIdx] = useState<number>(2);
 
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -167,51 +214,129 @@ export default function HomePage() {
   };
 
   const activeMatrix = MATRIX_DETAILS[selectedRole];
+  const activeStage = PIPELINE_STAGES[activeStageIdx];
 
   return (
-    <div className="min-h-screen bg-[var(--tv-bg)] tv-grid-bg">
+    <div className="min-h-screen overflow-x-hidden bg-[var(--tv-bg)] tv-grid-bg">
+      {/* Subtle Architectural Vault Dial SVG Watermark */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none fixed -left-36 top-20 h-[460px] w-[460px] text-teal-500/[0.06] dark:text-teal-400/[0.07]"
+        viewBox="0 0 200 200"
+        fill="none"
+      >
+        <circle cx="100" cy="100" r="92" stroke="currentColor" strokeWidth="0.8" strokeDasharray="4 4" />
+        <circle cx="100" cy="100" r="72" stroke="currentColor" strokeWidth="1" />
+        <circle cx="100" cy="100" r="48" stroke="currentColor" strokeWidth="0.8" strokeDasharray="2 3" />
+        <path d="M100 8v20M100 172v20M8 100h20M172 100h20" stroke="currentColor" strokeWidth="1.2" />
+      </svg>
+
       <Navbar />
 
-      <main className="mx-auto grid max-w-7xl items-start gap-10 px-4 py-10 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-16">
-        <section className="space-y-6 lg:col-span-7">
+      <main className="relative z-10 mx-auto grid max-w-7xl items-start gap-8 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-10">
+        {/* Left: Visual Cryptographic Pipeline + Interactive Policy Simulator */}
+        <section className="space-y-5 lg:col-span-7">
           <div className="inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-3.5 py-1 text-xs font-semibold text-teal-600 dark:text-teal-400">
             <ShieldCheck className="h-3.5 w-3.5" />
             Zero-Trust Document Vault • G1–G5 Hard-Gate Architecture
           </div>
 
-          <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl xl:text-5xl">
             Confidential sharing with{" "}
-            <span className="bg-gradient-to-r from-teal-400 to-sky-400 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-teal-400 via-emerald-400 to-sky-400 bg-clip-text text-transparent">
               provable revocation
             </span>
             .
           </h1>
 
-          <p className="max-w-2xl text-base leading-relaxed text-[var(--tv-text-muted)]">
-            Every document in TrustVault stays private behind server-enforced capability
-            guards. Inspect how our backend isolates{" "}
-            <strong className="text-[var(--tv-text)]">View-Only</strong> previews from raw
-            downloads and kills revoked links instantaneously.
+          <p className="max-w-2xl text-sm leading-relaxed text-[var(--tv-text-muted)] sm:text-base">
+            Every file is envelope-encrypted at rest, isolated behind server-side authorization,
+            and tracked in a tamper-evident HMAC hash chain. Click any security stage or role below
+            to inspect live enforcement.
           </p>
 
-          <div className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)]/95 p-5 shadow-lg backdrop-blur-sm">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          {/* Interactive 5-Stage Security Custody Pipeline */}
+          <div className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)]/95 p-4 shadow-lg backdrop-blur-md sm:p-5">
+            <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--tv-text-muted)]">
-                <FileKey2 className="h-4 w-4 text-teal-500" />
-                Interactive Enforcement Matrix
+                <Layers className="h-4 w-4 text-teal-500" />
+                Zero-Trust Data Custody Pipeline
               </div>
-              <span className="rounded-full bg-teal-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-teal-500">
+              <span className="rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-teal-500">
+                {activeStage.gate}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+              {PIPELINE_STAGES.map((stage, idx) => {
+                const selected = idx === activeStageIdx;
+                return (
+                  <button
+                    key={stage.step}
+                    type="button"
+                    onClick={() => setActiveStageIdx(idx)}
+                    className={`group relative rounded-xl border p-2 text-left transition sm:p-2.5 ${
+                      selected
+                        ? "border-teal-500 bg-teal-500/12 shadow-sm"
+                        : "border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/60 hover:border-teal-500/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`font-mono text-[10px] font-bold ${
+                          selected ? "text-teal-500" : "text-[var(--tv-text-muted)]"
+                        }`}
+                      >
+                        {stage.step}
+                      </span>
+                      {idx < PIPELINE_STAGES.length - 1 && (
+                        <span className="hidden text-[10px] text-[var(--tv-text-muted)] sm:inline">
+                          →
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 truncate text-[11px] font-semibold">{stage.short}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/50 px-3.5 py-2.5">
+              {activeStageIdx === 0 ? (
+                <UploadCloud className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
+              ) : activeStageIdx === 1 ? (
+                <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
+              ) : (
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
+              )}
+              <div>
+                <p className="text-xs font-bold">{activeStage.title}</p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--tv-text-muted)]">
+                  {activeStage.detail}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Role Capability Matrix */}
+          <div className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)]/95 p-4 shadow-lg backdrop-blur-md sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--tv-text-muted)]">
+                <FileKey2 className="h-4 w-4 text-sky-500" />
+                Live Permission &amp; Gate Simulator
+              </div>
+              <span className="rounded-full bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-500">
                 {activeMatrix.badge}
               </span>
             </div>
 
-            <div className="mb-4 flex flex-wrap gap-1.5">
+            <div className="mb-3 flex flex-wrap gap-1.5">
               {(Object.keys(MATRIX_DETAILS) as MatrixRole[]).map((roleKey) => (
                 <button
                   key={roleKey}
                   type="button"
                   onClick={() => setSelectedRole(roleKey)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                     selectedRole === roleKey
                       ? "bg-teal-600 text-white shadow-xs"
                       : "border border-[var(--tv-border)] bg-[var(--tv-surface-muted)] text-[var(--tv-text-muted)] hover:text-[var(--tv-text)]"
@@ -222,63 +347,50 @@ export default function HomePage() {
               ))}
             </div>
 
-            <p className="mb-4 text-xs leading-relaxed text-[var(--tv-text-muted)]">
+            <p className="mb-3 text-xs leading-relaxed text-[var(--tv-text-muted)]">
               {activeMatrix.summary}
             </p>
 
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               {activeMatrix.rules.map((rule) => (
                 <div
                   key={rule.label}
-                  className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-medium ${
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
                     rule.allowed
                       ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                       : "border-rose-500/25 bg-rose-500/10 text-rose-500"
                   }`}
                 >
                   {rule.allowed ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   ) : (
-                    <Ban className="h-4 w-4 shrink-0" />
+                    <Ban className="h-3.5 w-3.5 shrink-0" />
                   )}
                   <span>{rule.label}</span>
                 </div>
               ))}
             </div>
           </div>
-
-          <div className="grid grid-cols-3 gap-3 text-center">
-            {[
-              { k: "Argon2id", v: "Memory-Hard Passwords" },
-              { k: "HMAC-SHA256", v: "Chained Audit Ledger" },
-              { k: "0 Public URLs", v: "Server-Streamed Bytes" },
-            ].map((stat) => (
-              <div
-                key={stat.k}
-                className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface)]/80 px-3 py-3"
-              >
-                <p className="font-mono text-xs font-bold text-teal-500">{stat.k}</p>
-                <p className="mt-0.5 text-[11px] text-[var(--tv-text-muted)]">{stat.v}</p>
-              </div>
-            ))}
-          </div>
         </section>
 
+        {/* Right: Hardened Auth Card */}
         <section className="lg:col-span-5">
-          <div className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] p-6 shadow-2xl sm:p-8">
+          <div className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)]/95 p-6 shadow-2xl backdrop-blur-md sm:p-7">
             <div className="mb-5 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-bold">
                   {mode === "login" ? "Authenticate Session" : "Create Vault Identity"}
                 </h2>
                 <p className="text-xs text-[var(--tv-text-muted)]">
-                  Minimum 8-character credential policy enforced
+                  Argon2id + HttpOnly session protection
                 </p>
               </div>
-              <Lock className="h-5 w-5 text-teal-500" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-teal-500/30 bg-teal-500/10 text-teal-500">
+                <Lock className="h-5 w-5" />
+              </div>
             </div>
 
-            <div className="mb-6 grid grid-cols-2 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)] p-1">
+            <div className="mb-5 grid grid-cols-2 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)] p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -356,7 +468,7 @@ export default function HomePage() {
                     Password
                   </label>
                   <span
-                    className={`text-[11px] font-medium ${
+                    className={`font-mono text-[11px] font-medium ${
                       password.length === 0
                         ? "text-[var(--tv-text-muted)]"
                         : pwChecks.hasMinLen
@@ -438,12 +550,27 @@ export default function HomePage() {
               </button>
             </form>
 
-            <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/60 p-3 text-[11px] leading-relaxed text-[var(--tv-text-muted)]">
+            <div className="mt-5 grid grid-cols-3 gap-2 border-t border-[var(--tv-border)] pt-4 text-center">
+              {[
+                { k: "TVENV1", v: "Envelope AES" },
+                { k: "HMAC-256", v: "Audit Chain" },
+                { k: "0 Links", v: "Private Store" },
+              ].map((stat) => (
+                <div
+                  key={stat.k}
+                  className="rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/40 px-2 py-2"
+                >
+                  <p className="font-mono text-[11px] font-bold text-teal-500">{stat.k}</p>
+                  <p className="text-[10px] text-[var(--tv-text-muted)]">{stat.v}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/50 p-3 text-[11px] leading-relaxed text-[var(--tv-text-muted)]">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
               <span>
-                Server-backed <code className="font-mono">HttpOnly</code> session cookies
-                prevent XSS token theft. Both client and API enforce the 8-character minimum
-                password policy.
+                Server-backed <code className="font-mono">HttpOnly</code> session cookies prevent
+                XSS theft. Both UI and API enforce 8+ character password policy.
               </span>
             </div>
           </div>

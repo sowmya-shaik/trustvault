@@ -39,6 +39,19 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function getFileBadge(mime: string): { label: string; style: string } {
+  if (mime === "application/pdf") {
+    return { label: "PDF", style: "border-rose-500/30 bg-rose-500/15 text-rose-500" };
+  }
+  if (mime.includes("wordprocessingml")) {
+    return { label: "DOCX", style: "border-blue-500/30 bg-blue-500/15 text-blue-500" };
+  }
+  if (mime.startsWith("image/")) {
+    return { label: "IMG", style: "border-amber-500/30 bg-amber-500/15 text-amber-500" };
+  }
+  return { label: "TXT", style: "border-teal-500/30 bg-teal-500/15 text-teal-500" };
+}
+
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
@@ -436,6 +449,7 @@ export default function DashboardPage() {
             >
               {activeList.map((doc) => {
                 const integrity = integrityResult[doc.id];
+                const badge = getFileBadge(doc.mime_type);
                 const canDownload =
                   doc.access_level === "OWNER" || doc.access_level === "DOWNLOAD";
                 return (
@@ -447,7 +461,14 @@ export default function DashboardPage() {
                         : "flex flex-col justify-between gap-4 p-5 transition hover:bg-[var(--tv-surface-muted)]/30 md:flex-row md:items-center"
                     }
                   >
-                    <div className="space-y-1.5">
+                    <div className="flex items-start gap-3.5">
+                      <div
+                        className={`flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border font-mono text-[10px] font-bold ${badge.style}`}
+                      >
+                        <span>{badge.label}</span>
+                        <Lock className="mt-0.5 h-2.5 w-2.5 opacity-80" />
+                      </div>
+                      <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-sm font-bold">{doc.title}</h3>
                         <span
@@ -468,8 +489,8 @@ export default function DashboardPage() {
                         {tab === "owned" && (
                           <span className="rounded-full border border-[var(--tv-border)] px-2 py-0.5 text-[10px] text-[var(--tv-text-muted)]">
                             {doc.active_share_count === 0
-                              ? "Private"
-                              : `${doc.active_share_count} share(s)`}
+                              ? "Private • 0 Shares"
+                              : `${doc.active_share_count} Active Share(s)`}
                           </span>
                         )}
                       </div>
@@ -488,6 +509,9 @@ export default function DashboardPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--tv-text-muted)]">
+                        <span className="rounded bg-[var(--tv-surface-muted)] px-1.5 py-0.5 text-[10px] text-teal-500">
+                          TVENV1 AES-256
+                        </span>
                         <span>SHA-256: {doc.sha256_checksum.slice(0, 16)}…</span>
                         {integrity && (
                           <span
@@ -499,6 +523,7 @@ export default function DashboardPage() {
                             {integrity.valid ? "Verified" : "Mismatch!"}
                           </span>
                         )}
+                      </div>
                       </div>
                     </div>
 
