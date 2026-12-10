@@ -65,3 +65,38 @@ input:-webkit-autofill:focus {
 code, pre, .font-mono {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
+
+@keyframes tvFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tvShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.tv-animate-in {
+  animation: tvFadeUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tv-shimmer-bar {
+  background: linear-gradient(
+    90deg,
+    rgba(20, 184, 166, 0.15) 0%,
+    rgba(20, 184, 166, 0.75) 50%,
+    rgba(56, 189, 248, 0.2) 100%
+  );
+  background-size: 200% 100%;
+  animation: tvShimmer 1.4s linear infinite;
+}

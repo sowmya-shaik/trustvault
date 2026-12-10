@@ -66,6 +66,7 @@ class UserPublic(BaseModel):
     email: EmailStr
     full_name: str
     role: Literal["USER", "ADMIN"]
+    email_verified: bool = False
     created_at: datetime
 
 
@@ -73,6 +74,20 @@ class UserSearchItem(BaseModel):
     id: str
     email: EmailStr
     full_name: str
+    email_verified: bool = False
+
+
+class VerifyEmailRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class SendVerificationResponse(BaseModel):
+    message: str
+    delivery_mode: Literal["smtp", "sandbox", "already_verified"]
+    expires_in_minutes: int = 15
+    demo_code: str | None = None
 
 
 class SessionInfo(BaseModel):
@@ -125,6 +140,7 @@ class ShareGrantRequest(BaseModel):
     recipient_email: EmailStr
     permission: Literal["VIEW", "DOWNLOAD"]
     expires_at: datetime | None = None
+    require_verified: bool = False
 
 
 class ShareItem(BaseModel):
@@ -133,8 +149,10 @@ class ShareItem(BaseModel):
     recipient_id: str
     recipient_email: EmailStr
     recipient_name: str
+    recipient_verified: bool = False
     permission: Literal["VIEW", "DOWNLOAD"]
     status: Literal["ACTIVE", "REVOKED"]
+    require_verified_recipient: bool = False
     expires_at: datetime | None
     created_at: datetime
     updated_at: datetime

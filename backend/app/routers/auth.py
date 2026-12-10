@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+import hmac
+import secrets
+import smtplib
+from datetime import timedelta, timezone
+from email.message import EmailMessage
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -20,7 +24,15 @@ from app.dependencies import (
     record_failed_login_attempt,
 )
 from app.models import User, UserSession
-from app.schemas import ChangePasswordRequest, LoginRequest, SessionInfo, SignupRequest, UserPublic
+from app.schemas import (
+    ChangePasswordRequest,
+    LoginRequest,
+    SendVerificationResponse,
+    SessionInfo,
+    SignupRequest,
+    UserPublic,
+    VerifyEmailRequest,
+)
 from app.security import (
     generate_session_token,
     hash_password,
@@ -54,8 +66,31 @@ def _to_user_public(user: User) -> UserPublic:
         email=user.email,
         full_name=user.full_name,
         role=user.role,  # type: ignore[arg-type]
+        email_verified=bool(user.email_verified),
         created_at=user.created_at,
     )
+
+
+def _send_smtp_otp(recipient_email: str, otp_code: str) -> None:
+    msg = EmailMessage()
+    msg["Subject"] = "TrustVault Security Verification Code"
+    msg["From"] = settings.smtp_from or settings.smtp_user or "noreply@trustvault.local"
+    msg["To"] = recipient_email
+    msg.set_content(
+        f"Your TrustVault 6-digit verification code is: {otp_code}\n\n"
+        "This code expires in 15 minutes and locks after 5 incorrect attempts."
+    )
+    if settings.smtp_port == 465:
+        with smtplib.SMTP_SSL(settings.smtp_host or "", settings.smtp_port, timeout=10) as smtp:
+            if settings.smtp_user and settings.smtp_password:
+                smtp.login(settings.smtp_user, settings.smtp_password)
+            smtp.send_message(msg)
+    else:
+        with smtplib.SMTP(settings.smtp_host or "", settings.smtp_port, timeout=10) as smtp:
+            smtp.starttls()
+            if settings.smtp_user and settings.smtp_password:
+                smtp.login(settings.smtp_user, settings.smtp_password)
+            smtp.send_message(msg)
 
 
 @router.post("/signup", response_model=UserPublic, status_code=status.HTTP_201_CREATED)
@@ -340,3 +375,137 @@ def change_password(
     return {
         "message": f"Password updated and {len(other_sessions)} other session(s) revoked."
     }
+
+
+@router.post("/send-verification", response_model=SendVerificationResponse)
+def send_email_verification(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SendVerificationResponse:
+    """Issue a SHA-256 hashed 6-digit OTP (SMTP delivery or sandbox mode if SMTP unset)."""
+    if current_user.email_verified:
+        return SendVerificationResponse(
+            message="Your email identity is already verified.",
+            delivery_mode="already_verified",
+        )
+
+    otp = f"{secrets.randbelow(900000) + 100000}"
+    current_user.verification_code_hash = hash_token(otp)
+    current_user.verification_expires_at = utcnow() + timedelta(minutes=15)
+    current_user.verification_attempts = 0
+
+    record_audit_event(
+        db,
+        actor_id=current_user.id,
+        actor_email=current_user.email,
+        actor_role=current_user.role,
+        action="EMAIL_VERIFICATION_SENT",
+        outcome="SUCCESS",
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        metadata={"delivery": "smtp" if settings.smtp_host else "sandbox"},
+    )
+    db.commit()
+
+    if settings.smtp_host:
+        try:
+            _send_smtp_otp(current_user.email, otp)
+            return SendVerificationResponse(
+                message=f"Verification code sent to {current_user.email}.",
+                delivery_mode="smtp",
+                expires_in_minutes=15,
+            )
+        except Exception:
+            # Fall back transparently to sandbox code only outside strict SMTP failures? Better: report safely
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to deliver email via configured SMTP server.",
+            )
+
+    return SendVerificationResponse(
+        message="6-digit verification code issued (SMTP not configured; sandbox preview enabled).",
+        delivery_mode="sandbox",
+        expires_in_minutes=15,
+        demo_code=otp,
+    )
+
+
+@router.post("/verify-email", response_model=UserPublic)
+def verify_email_code(
+    payload: VerifyEmailRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserPublic:
+    """Verify 6-digit OTP with 5-attempt lockout and constant-time digest comparison."""
+    if current_user.email_verified:
+        return _to_user_public(current_user)
+
+    if not current_user.verification_code_hash or not current_user.verification_expires_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active verification code. Request a new 6-digit code first.",
+        )
+
+    exp = current_user.verification_expires_at
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp <= utcnow():
+        current_user.verification_code_hash = None
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code has expired. Please request a new code.",
+        )
+
+    submitted_hash = hash_token(payload.code)
+    if not hmac.compare_digest(submitted_hash, current_user.verification_code_hash):
+        current_user.verification_attempts += 1
+        attempts = current_user.verification_attempts
+        if attempts >= 5:
+            current_user.verification_code_hash = None
+            current_user.verification_expires_at = None
+        record_audit_event(
+            db,
+            actor_id=current_user.id,
+            actor_email=current_user.email,
+            actor_role=current_user.role,
+            action="ACCESS_DENIED",
+            outcome="DENIED",
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+            metadata={"reason": "invalid_email_otp", "attempt": attempts},
+        )
+        db.commit()
+        if attempts >= 5:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many wrong verification codes. Code invalidated—request a new one.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid verification code ({5 - attempts} attempt(s) remaining).",
+        )
+
+    now = utcnow()
+    current_user.email_verified = True
+    current_user.email_verified_at = now
+    current_user.verification_code_hash = None
+    current_user.verification_expires_at = None
+    current_user.verification_attempts = 0
+
+    record_audit_event(
+        db,
+        actor_id=current_user.id,
+        actor_email=current_user.email,
+        actor_role=current_user.role,
+        action="EMAIL_VERIFIED",
+        outcome="SUCCESS",
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        metadata={"verified_at": now.isoformat()},
+    )
+    db.commit()
+    db.refresh(current_user)
+    return _to_user_public(current_user)

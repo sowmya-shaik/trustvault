@@ -26,8 +26,10 @@ def _to_share_item(share: DocumentShare, recipient: User) -> ShareItem:
         recipient_id=recipient.id,
         recipient_email=recipient.email,
         recipient_name=recipient.full_name,
+        recipient_verified=bool(recipient.email_verified),
         permission=share.permission,  # type: ignore[arg-type]
         status=share.status,  # type: ignore[arg-type]
+        require_verified_recipient=bool(share.require_verified_recipient),
         expires_at=share.expires_at,
         created_at=share.created_at,
         updated_at=share.updated_at,
@@ -117,6 +119,7 @@ def grant_or_update_share(
         old_permission = existing_active.permission
         existing_active.permission = payload.permission
         existing_active.expires_at = expires_at
+        existing_active.require_verified_recipient = payload.require_verified
         existing_active.updated_at = utcnow()
         record_audit_event(
             db,
@@ -134,6 +137,7 @@ def grant_or_update_share(
                 "recipient_email": recipient.email,
                 "old_permission": old_permission,
                 "new_permission": payload.permission,
+                "require_verified": payload.require_verified,
                 "expires_at": expires_at.isoformat() if expires_at else None,
             },
         )
@@ -147,6 +151,7 @@ def grant_or_update_share(
         granted_by=current_user.id,
         permission=payload.permission,
         status="ACTIVE",
+        require_verified_recipient=payload.require_verified,
         expires_at=expires_at,
     )
     db.add(share)
@@ -167,6 +172,7 @@ def grant_or_update_share(
         metadata={
             "recipient_email": recipient.email,
             "permission": payload.permission,
+            "require_verified": payload.require_verified,
             "expires_at": expires_at.isoformat() if expires_at else None,
         },
     )

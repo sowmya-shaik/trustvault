@@ -180,6 +180,20 @@ def authorize_document_action(
                 detail="Access denied: your sharing permission has expired.",
             )
 
+    # Check optional verified-email policy enforced on this share
+    if share.require_verified_recipient and not actor.email_verified:
+        _deny(
+            db,
+            actor=actor,
+            document=doc,
+            document_id=document_id,
+            capability=capability,
+            reason="unverified_email_blocked",
+            ip_address=ip_address,
+            user_agent=user_agent,
+            detail="Access denied: document owner requires email verification before opening this share.",
+        )
+
     # 5. Enforce VIEW vs DOWNLOAD permission boundary (G3)
     if capability == "DOWNLOAD_RAW" and share.permission != "DOWNLOAD":
         _deny(

@@ -190,3 +190,67 @@ def test_password_rotation_revokes_other_sessions(client_factory):
         "/api/auth/login",
         json={"email": "rotate@test.com", "password": "NewPass!456"},
     ).status_code == 200
+
+
+def test_email_otp_verification_lockout_and_verified_share_policy(client_factory):
+    alice = client_factory()
+    bob = client_factory()
+
+    alice_u = alice.post(
+        "/api/auth/signup",
+        json={"email": "alice.ver@test.com", "full_name": "Alice Verified", "password": "StrongPass!123"},
+    ).json()
+    assert alice_u["email_verified"] is False
+
+    bob.post(
+        "/api/auth/signup",
+        json={"email": "bob.unver@test.com", "full_name": "Bob Unverified", "password": "StrongPass!123"},
+    )
+
+    # Upload a document and share with require_verified=True
+    up = alice.post(
+        "/api/documents",
+        files={"file": ("secret.txt", b"Verified-only classified memo", "text/plain")},
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["id"]
+
+    share = alice.post(
+        f"/api/documents/{doc_id}/shares",
+        json={
+            "recipient_email": "bob.unver@test.com",
+            "permission": "VIEW",
+            "require_verified": True,
+        },
+    )
+    assert share.status_code == 201
+    assert share.json()["require_verified_recipient"] is True
+
+    # Unverified Bob is blocked by require_verified_recipient policy -> 403
+    assert bob.post(f"/api/documents/{doc_id}/view-session").status_code == 403
+
+    # Request OTP in sandbox mode & verify 5-attempt lockout
+    sent = bob.post("/api/auth/send-verification")
+    assert sent.status_code == 200
+    assert sent.json()["delivery_mode"] == "sandbox"
+    otp1 = sent.json()["demo_code"]
+    assert len(otp1) == 6
+
+    wrong_otp = "000000" if otp1 != "000000" else "999999"
+    for _ in range(4):
+        assert bob.post("/api/auth/verify-email", json={"code": wrong_otp}).status_code == 400
+    # 5th wrong guess invalidates OTP and returns 429
+    assert bob.post("/api/auth/verify-email", json={"code": wrong_otp}).status_code == 429
+    # Even the old valid OTP is now invalidated
+    assert bob.post("/api/auth/verify-email", json={"code": otp1}).status_code == 400
+
+    # Request fresh OTP and verify successfully
+    sent2 = bob.post("/api/auth/send-verification")
+    assert sent2.status_code == 200
+    otp2 = sent2.json()["demo_code"]
+    verified = bob.post("/api/auth/verify-email", json={"code": otp2})
+    assert verified.status_code == 200
+    assert verified.json()["email_verified"] is True
+
+    # Now Bob can access the restricted share seamlessly
+    assert bob.post(f"/api/documents/{doc_id}/view-session").status_code == 200

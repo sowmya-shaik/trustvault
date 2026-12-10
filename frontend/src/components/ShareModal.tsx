@@ -28,6 +28,7 @@ export function ShareModal({ doc, onClose, onUpdated }: ShareModalProps) {
   const [suggestions, setSuggestions] = useState<UserSearchItem[]>([]);
   const [permission, setPermission] = useState<Permission>("VIEW");
   const [expiresInHours, setExpiresInHours] = useState<string>("");
+  const [requireVerified, setRequireVerified] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,10 +88,11 @@ export function ShareModal({ doc, onClose, onUpdated }: ShareModalProps) {
           expiresIso = new Date(Date.now() + hours * 3600 * 1000).toISOString();
         }
       }
-      await api.grantShare(doc.id, email.trim(), permission, expiresIso);
+      await api.grantShare(doc.id, email.trim(), permission, expiresIso, requireVerified);
       setEmail("");
       setSuggestions([]);
       setExpiresInHours("");
+      setRequireVerified(false);
       setNotice(`Access (${permission}) granted and logged in tamper-evident audit trail.`);
       await loadShares();
       onUpdated();
@@ -198,7 +200,14 @@ export function ShareModal({ doc, onClose, onUpdated }: ShareModalProps) {
                       }}
                       className="flex w-full items-center justify-between px-3.5 py-2 text-left text-sm hover:bg-[var(--tv-surface-muted)]"
                     >
-                      <span className="font-medium">{u.full_name}</span>
+                      <span className="font-medium">
+                        {u.full_name}{" "}
+                        {u.email_verified && (
+                          <span className="ml-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-500">
+                            Verified
+                          </span>
+                        )}
+                      </span>
                       <span className="text-xs text-[var(--tv-text-muted)]">{u.email}</span>
                     </button>
                   ))}
@@ -248,6 +257,21 @@ export function ShareModal({ doc, onClose, onUpdated }: ShareModalProps) {
                 </p>
               </button>
             </div>
+
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface)] px-3.5 py-2.5 text-xs">
+              <input
+                type="checkbox"
+                checked={requireVerified}
+                onChange={(e) => setRequireVerified(e.target.checked)}
+                className="h-4 w-4 accent-teal-600"
+              />
+              <div>
+                <span className="font-semibold">Require Verified Email Identity</span>
+                <p className="text-[11px] text-[var(--tv-text-muted)]">
+                  Server blocks recipient until their 6-digit email OTP verification is complete.
+                </p>
+              </div>
+            </label>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -301,8 +325,24 @@ export function ShareModal({ doc, onClose, onUpdated }: ShareModalProps) {
                 {activeShares.map((s) => (
                   <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5">
                     <div>
-                      <p className="text-sm font-semibold">{s.recipient_name}</p>
+                      <p className="text-sm font-semibold">
+                        {s.recipient_name}{" "}
+                        {s.recipient_verified ? (
+                          <span className="ml-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-500">
+                            Verified
+                          </span>
+                        ) : (
+                          <span className="ml-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-500">
+                            Unverified
+                          </span>
+                        )}
+                      </p>
                       <p className="text-xs text-[var(--tv-text-muted)]">{s.recipient_email}</p>
+                      {s.require_verified_recipient && (
+                        <p className="mt-1 text-[11px] font-medium text-teal-500">
+                          Policy: Verified email required to open
+                        </p>
+                      )}
                       {s.expires_at && (
                         <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-amber-500">
                           <Clock className="h-3 w-3" />

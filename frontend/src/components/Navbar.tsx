@@ -86,6 +86,16 @@ export function Navbar() {
                   <p className="mt-0.5 text-[11px] text-[var(--tv-text-muted)]">{user.email}</p>
                 </div>
                 <span
+                  title={user.email_verified ? "Verified email identity" : "Email verification pending"}
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                    user.email_verified
+                      ? "bg-emerald-500/15 text-emerald-500"
+                      : "bg-amber-500/15 text-amber-500"
+                  }`}
+                >
+                  {user.email_verified ? "Verified" : "Unverified"}
+                </span>
+                <span
                   className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                     user.role === "ADMIN"
                       ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"

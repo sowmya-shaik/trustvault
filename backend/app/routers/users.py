@@ -36,6 +36,11 @@ def search_users(
         .all()
     )
     return [
-        UserSearchItem(id=u.id, email=u.email, full_name=u.full_name)
+        UserSearchItem(
+            id=u.id,
+            email=u.email,
+            full_name=u.full_name,
+            email_verified=bool(u.email_verified),
+        )
         for u in rows
     ]

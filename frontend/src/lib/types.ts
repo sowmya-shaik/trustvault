@@ -7,6 +7,7 @@ export interface User {
   email: string;
   full_name: string;
   role: Role;
+  email_verified: boolean;
   created_at: string;
 }
 
@@ -14,6 +15,14 @@ export interface UserSearchItem {
   id: string;
   email: string;
   full_name: string;
+  email_verified: boolean;
+}
+
+export interface SendVerificationResponse {
+  message: string;
+  delivery_mode: "smtp" | "sandbox" | "already_verified";
+  expires_in_minutes: number;
+  demo_code: string | null;
 }
 
 export interface SessionInfo {
@@ -66,8 +75,10 @@ export interface ShareItem {
   recipient_id: string;
   recipient_email: string;
   recipient_name: string;
+  recipient_verified: boolean;
   permission: Permission;
   status: "ACTIVE" | "REVOKED";
+  require_verified_recipient: boolean;
   expires_at: string | null;
   created_at: string;
   updated_at: string;

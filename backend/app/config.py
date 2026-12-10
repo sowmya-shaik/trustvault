@@ -32,6 +32,11 @@ class Settings:
     admin_bootstrap_email: str | None
     admin_bootstrap_password: str | None
     admin_bootstrap_name: str
+    smtp_host: str | None
+    smtp_port: int
+    smtp_user: str | None
+    smtp_password: str | None
+    smtp_from: str | None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -107,6 +112,11 @@ class Settings:
             admin_bootstrap_email=os.getenv("ADMIN_BOOTSTRAP_EMAIL"),
             admin_bootstrap_password=os.getenv("ADMIN_BOOTSTRAP_PASSWORD"),
             admin_bootstrap_name=os.getenv("ADMIN_BOOTSTRAP_NAME", "TrustVault Security Admin"),
+            smtp_host=os.getenv("SMTP_HOST", "").strip() or None,
+            smtp_port=int(os.getenv("SMTP_PORT", "587")),
+            smtp_user=os.getenv("SMTP_USER", "").strip() or None,
+            smtp_password=os.getenv("SMTP_PASSWORD", "").strip() or None,
+            smtp_from=os.getenv("SMTP_FROM", "").strip() or None,
         )
 
 

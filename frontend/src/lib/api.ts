@@ -5,6 +5,7 @@ import type {
   DocumentSummary,
   IntegrityVerifyResponse,
   Permission,
+  SendVerificationResponse,
   SessionInfo,
   ShareItem,
   TextPreviewResponse,
@@ -74,6 +75,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ current_password, new_password }),
     }),
+  sendVerification: () =>
+    apiFetch<SendVerificationResponse>("/api/auth/send-verification", {
+      method: "POST",
+    }),
+  verifyEmail: (code: string) =>
+    apiFetch<User>("/api/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
 
   // Documents
   uploadDocument: (file: File, title?: string) => {
@@ -112,11 +122,17 @@ export const api = {
     docId: string,
     recipient_email: string,
     permission: Permission,
-    expires_at?: string | null
+    expires_at?: string | null,
+    require_verified: boolean = false
   ) =>
     apiFetch<ShareItem>(`/api/documents/${docId}/shares`, {
       method: "POST",
-      body: JSON.stringify({ recipient_email, permission, expires_at: expires_at || null }),
+      body: JSON.stringify({
+        recipient_email,
+        permission,
+        expires_at: expires_at || null,
+        require_verified,
+      }),
     }),
   revokeShare: (docId: string, recipientId: string) =>
     apiFetch<{ message: string }>(`/api/documents/${docId}/shares/${recipientId}`, {

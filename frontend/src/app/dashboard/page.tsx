@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  BadgeCheck,
   Check,
   CheckCircle2,
   Clock,
@@ -18,8 +19,10 @@ import {
   LayoutGrid,
   List,
   Lock,
+  MailCheck,
   Search,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   UploadCloud,
@@ -53,7 +56,7 @@ function getFileBadge(mime: string): { label: string; style: string } {
 }
 
 export default function DashboardPage() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, setUser } = useAuth();
   const router = useRouter();
 
   const [tab, setTab] = useState<"owned" | "shared">("owned");
@@ -63,6 +66,14 @@ export default function DashboardPage() {
   const [sharedDocs, setSharedDocs] = useState<DocumentSummary[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+
+  // Email verification OTP state
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [sandboxOtp, setSandboxOtp] = useState<string | null>(null);
+  const [otpMsg, setOtpMsg] = useState<string | null>(null);
+  const [otpErr, setOtpErr] = useState<string | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
 
   // Upload state with drag-and-drop
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -102,6 +113,48 @@ export default function DashboardPage() {
     }
   }, [authLoading, user, router, fetchDocuments]);
 
+  const handleSendOtp = async () => {
+    setOtpErr(null);
+    setOtpMsg(null);
+    setOtpBusy(true);
+    try {
+      const res = await api.sendVerification();
+      setOtpSent(true);
+      setSandboxOtp(res.demo_code || null);
+      setOtpMsg(res.message);
+    } catch (err) {
+      setOtpErr(err instanceof ApiError ? err.message : "Could not send verification code.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOtpErr(null);
+    setOtpMsg(null);
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setOtpErr("Enter the 6-digit numeric verification code.");
+      return;
+    }
+    setOtpBusy(true);
+    try {
+      const updatedUser = await api.verifyEmail(otpCode.trim());
+      setUser(updatedUser);
+      setOtpSent(false);
+      setSandboxOtp(null);
+      setOtpCode("");
+      setBanner({
+        type: "ok",
+        text: "Email identity verified and recorded in the tamper-evident audit ledger.",
+      });
+    } catch (err) {
+      setOtpErr(err instanceof ApiError ? err.message : "Verification failed.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) return;
@@ -115,7 +168,7 @@ export default function DashboardPage() {
       if (inputEl) inputEl.value = "";
       setBanner({
         type: "ok",
-        text: `Stored "${created.title}" privately (SHA-256: ${created.sha256_checksum.slice(0, 12)}…).`,
+        text: `Encrypted & stored "${created.title}" privately (SHA-256: ${created.sha256_checksum.slice(0, 12)}…).`,
       });
       setTab("owned");
       await fetchDocuments();
@@ -200,43 +253,164 @@ export default function DashboardPage() {
     <div className="min-h-screen bg-[var(--tv-bg)] tv-grid-bg">
       <Navbar />
 
-      <main className="mx-auto max-w-7xl space-y-7 px-4 py-8 sm:px-6 lg:px-8">
-        {/* Posture Strip + Drag & Drop Uploader */}
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        {/* Email Identity Verification Security Strip */}
+        {!user.email_verified ? (
+          <section className="tv-animate-in rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 shadow-sm backdrop-blur-sm sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-500">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold">Verify Your Email Identity</h2>
+                  <p className="mt-0.5 text-xs text-[var(--tv-text-muted)]">
+                    Unverified accounts cannot open restricted shares marked{" "}
+                    <span className="font-semibold text-[var(--tv-text)]">Require Verified Identity</span>.
+                    Verify with a 6-digit one-time code (15-min expiry, 5-attempt lockout).
+                  </p>
+                </div>
+              </div>
+
+              {!otpSent && (
+                <button
+                  type="button"
+                  disabled={otpBusy}
+                  onClick={handleSendOtp}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
+                >
+                  <MailCheck className="h-4 w-4" />
+                  {otpBusy ? "Issuing Code..." : "Send 6-Digit Code"}
+                </button>
+              )}
+            </div>
+
+            {otpSent && (
+              <div className="tv-animate-in mt-4 space-y-3 border-t border-amber-500/25 pt-4">
+                {otpMsg && <p className="text-xs text-[var(--tv-text-muted)]">{otpMsg}</p>}
+                {sandboxOtp && (
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-teal-500/35 bg-[var(--tv-surface)] px-3 py-1.5 text-xs">
+                    <span className="text-[var(--tv-text-muted)]">Sandbox OTP:</span>
+                    <code className="font-mono text-sm font-bold tracking-widest text-teal-500">
+                      {sandboxOtp}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => setOtpCode(sandboxOtp)}
+                      className="rounded bg-teal-500/15 px-2 py-0.5 text-[11px] font-semibold text-teal-500 hover:bg-teal-500/25"
+                    >
+                      Auto-fill
+                    </button>
+                  </div>
+                )}
+                {otpErr && <p className="text-xs font-medium text-rose-500">{otpErr}</p>}
+                <form onSubmit={handleVerifyOtp} className="flex flex-wrap items-center gap-2.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-44 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface)] px-3.5 py-2 font-mono text-sm tracking-widest outline-none focus:border-teal-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={otpBusy}
+                    className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
+                  >
+                    {otpBusy ? "Verifying..." : "Verify Identity"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={otpBusy}
+                    onClick={handleSendOtp}
+                    className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface)] px-3 py-2 text-xs font-medium text-[var(--tv-text-muted)] hover:text-[var(--tv-text)]"
+                  >
+                    Resend
+                  </button>
+                </form>
+              </div>
+            )}
+          </section>
+        ) : (
+          <div className="tv-animate-in flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2 font-medium text-emerald-600 dark:text-emerald-400">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              </span>
+              <BadgeCheck className="h-4 w-4" />
+              <span>Email Identity Verified • Live Zero-Trust Guard &amp; TVENV1 Encryption Active</span>
+            </div>
+            <Link
+              href="/security"
+              className="font-semibold text-teal-600 hover:underline dark:text-teal-400"
+            >
+              Inspect Security Center →
+            </Link>
+          </div>
+        )}
+
+        {/* Posture KPI Cards + Animated Dropzone Uploader */}
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-5">
-            <div>
+            <div className="tv-animate-in">
               <div className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-teal-500">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 HttpOnly Session Active • Zero Public URLs
               </div>
               <h1 className="mt-2 text-2xl font-bold tracking-tight">Vault Command Center</h1>
               <p className="mt-1 text-xs leading-relaxed text-[var(--tv-text-muted)]">
-                Uploads start private by default. Copy protected links to test live revocation or inspect immutable audit logs.
+                Uploads start private by default with per-file AES-256-GCM envelope encryption.
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface)] p-3.5">
-                <div className="flex items-center justify-between text-[11px] text-[var(--tv-text-muted)]">
-                  <span>Owned</span>
-                  <FolderLock className="h-3.5 w-3.5 text-teal-500" />
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                {
+                  label: "Owned Vault",
+                  value: ownedDocs.length,
+                  icon: FolderLock,
+                  tone: "text-teal-500",
+                  delay: "0ms",
+                },
+                {
+                  label: "Shared With Me",
+                  value: sharedDocs.length,
+                  icon: Users,
+                  tone: "text-sky-500",
+                  delay: "60ms",
+                },
+                {
+                  label: "Active Grants",
+                  value: totalActiveShares,
+                  icon: Share2,
+                  tone: "text-emerald-500",
+                  delay: "120ms",
+                },
+                {
+                  label: "Identity Posture",
+                  value: user.email_verified ? "Verified" : "Pending",
+                  icon: BadgeCheck,
+                  tone: user.email_verified ? "text-emerald-500" : "text-amber-500",
+                  delay: "180ms",
+                },
+              ].map((kpi) => (
+                <div
+                  key={kpi.label}
+                  style={{ animationDelay: kpi.delay }}
+                  className="tv-animate-in rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-teal-500/40 hover:shadow-md"
+                >
+                  <div className="flex items-center justify-between text-[11px] text-[var(--tv-text-muted)]">
+                    <span>{kpi.label}</span>
+                    <kpi.icon className={`h-4 w-4 ${kpi.tone}`} />
+                  </div>
+                  <p className={`mt-2 text-2xl font-bold ${kpi.label === "Identity Posture" ? kpi.tone : ""}`}>
+                    {kpi.value}
+                  </p>
                 </div>
-                <p className="mt-1.5 text-2xl font-bold">{ownedDocs.length}</p>
-              </div>
-              <div className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface)] p-3.5">
-                <div className="flex items-center justify-between text-[11px] text-[var(--tv-text-muted)]">
-                  <span>Shared In</span>
-                  <Users className="h-3.5 w-3.5 text-sky-500" />
-                </div>
-                <p className="mt-1.5 text-2xl font-bold">{sharedDocs.length}</p>
-              </div>
-              <div className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface)] p-3.5">
-                <div className="flex items-center justify-between text-[11px] text-[var(--tv-text-muted)]">
-                  <span>Grants Out</span>
-                  <Share2 className="h-3.5 w-3.5 text-emerald-500" />
-                </div>
-                <p className="mt-1.5 text-2xl font-bold">{totalActiveShares}</p>
-              </div>
+              ))}
             </div>
           </div>
 
@@ -248,16 +422,25 @@ export default function DashboardPage() {
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={handleDrop}
-            className={`rounded-2xl border p-5 shadow-sm transition lg:col-span-7 ${
+            style={{ animationDelay: "90ms" }}
+            className={`tv-animate-in relative overflow-hidden rounded-2xl border-2 border-dashed p-5 shadow-sm transition-all duration-200 lg:col-span-7 ${
               dragging
-                ? "border-teal-500 bg-teal-500/10"
-                : "border-[var(--tv-border)] bg-[var(--tv-surface)]"
+                ? "scale-[1.01] border-teal-500 bg-teal-500/12 shadow-lg"
+                : "border-[var(--tv-border)] bg-[var(--tv-surface)] hover:border-teal-500/50"
             }`}
           >
+            {uploading && (
+              <div className="tv-shimmer-bar absolute inset-x-0 top-0 h-1" />
+            )}
+
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold">
-                <UploadCloud className="h-4 w-4 text-teal-500" />
-                Drop or Select Confidential File
+                <UploadCloud
+                  className={`h-5 w-5 text-teal-500 transition-transform ${
+                    dragging ? "-translate-y-1 scale-110" : ""
+                  }`}
+                />
+                {dragging ? "Drop file to encrypt into Vault" : "Drop or Select Confidential File"}
               </div>
               <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2.5 py-0.5 text-[11px] font-medium text-teal-600 dark:text-teal-400">
                 <Lock className="h-3 w-3" /> Private by Default
@@ -275,7 +458,7 @@ export default function DashboardPage() {
                   value={customTitle}
                   onChange={(e) => setCustomTitle(e.target.value)}
                   placeholder="e.g., M&A Due Diligence Packet"
-                  className="w-full rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-3 py-2 text-sm outline-none focus:border-teal-500"
+                  className="w-full rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-3 py-2 text-sm outline-none transition focus:border-teal-500"
                 />
               </div>
               <div>
@@ -296,7 +479,7 @@ export default function DashboardPage() {
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-[11px] text-[var(--tv-text-muted)]">
                 {selectedFile
-                  ? `Ready: ${selectedFile.name} (${formatBytes(selectedFile.size)})`
+                  ? `Ready to envelope-encrypt: ${selectedFile.name} (${formatBytes(selectedFile.size)})`
                   : "Magic-byte checked, AES-256-GCM encrypted at rest, SHA-256 hashed, and audit-logged."}
               </p>
               <button
@@ -304,7 +487,7 @@ export default function DashboardPage() {
                 disabled={uploading || !selectedFile}
                 className="shrink-0 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
               >
-                {uploading ? "Hashing & Storing..." : "Upload Privately"}
+                {uploading ? "Encrypting & Storing..." : "Upload Privately"}
               </button>
             </div>
           </form>
@@ -312,7 +495,7 @@ export default function DashboardPage() {
 
         {banner && (
           <div
-            className={`rounded-xl border px-4 py-3 text-xs font-medium ${
+            className={`tv-animate-in rounded-xl border px-4 py-3 text-xs font-medium ${
               banner.type === "ok"
                 ? "border-teal-500/30 bg-teal-500/10 text-teal-600 dark:text-teal-400"
                 : "border-rose-500/30 bg-rose-500/10 text-rose-500"
@@ -323,7 +506,7 @@ export default function DashboardPage() {
         )}
 
         {/* My Documents Panel */}
-        <section className="rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-sm">
+        <section className="tv-animate-in rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--tv-border)] px-6 py-4">
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-1 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)] p-1">
@@ -401,7 +584,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => setViewMode("list")}
                   aria-label="List layout"
-                  className={`rounded-lg p-1.5 ${
+                  className={`rounded-lg p-1.5 transition ${
                     viewMode === "list" ? "bg-[var(--tv-surface)] text-teal-500" : "text-[var(--tv-text-muted)]"
                   }`}
                 >
@@ -411,7 +594,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => setViewMode("grid")}
                   aria-label="Grid layout"
-                  className={`rounded-lg p-1.5 ${
+                  className={`rounded-lg p-1.5 transition ${
                     viewMode === "grid" ? "bg-[var(--tv-surface)] text-teal-500" : "text-[var(--tv-text-muted)]"
                   }`}
                 >
@@ -422,8 +605,13 @@ export default function DashboardPage() {
           </div>
 
           {loadingDocs ? (
-            <div className="p-12 text-center text-sm text-[var(--tv-text-muted)]">
-              Loading vault records...
+            <div className="space-y-3 p-6">
+              {[1, 2, 3].map((row) => (
+                <div
+                  key={row}
+                  className="h-16 animate-pulse rounded-xl bg-[var(--tv-surface-muted)]/60"
+                />
+              ))}
             </div>
           ) : activeList.length === 0 ? (
             <div className="p-12 text-center">
@@ -447,7 +635,7 @@ export default function DashboardPage() {
                   : "divide-y divide-[var(--tv-border)]"
               }
             >
-              {activeList.map((doc) => {
+              {activeList.map((doc, idx) => {
                 const integrity = integrityResult[doc.id];
                 const badge = getFileBadge(doc.mime_type);
                 const canDownload =
@@ -455,10 +643,11 @@ export default function DashboardPage() {
                 return (
                   <div
                     key={doc.id}
+                    style={{ animationDelay: `${Math.min(idx * 40, 240)}ms` }}
                     className={
                       viewMode === "grid"
-                        ? "flex flex-col justify-between gap-4 rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/30 p-4 transition hover:border-teal-500/40"
-                        : "flex flex-col justify-between gap-4 p-5 transition hover:bg-[var(--tv-surface-muted)]/30 md:flex-row md:items-center"
+                        ? "tv-animate-in flex flex-col justify-between gap-4 rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface-muted)]/30 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/45 hover:shadow-lg"
+                        : "tv-animate-in flex flex-col justify-between gap-4 p-5 transition-colors duration-150 hover:bg-[var(--tv-surface-muted)]/35 md:flex-row md:items-center"
                     }
                   >
                     <div className="flex items-start gap-3.5">
@@ -469,61 +658,61 @@ export default function DashboardPage() {
                         <Lock className="mt-0.5 h-2.5 w-2.5 opacity-80" />
                       </div>
                       <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-bold">{doc.title}</h3>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                            doc.access_level === "OWNER"
-                              ? "bg-teal-500/15 text-teal-600 dark:text-teal-400"
-                              : doc.access_level === "DOWNLOAD"
-                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                              : "bg-sky-500/15 text-sky-600 dark:text-sky-400"
-                          }`}
-                        >
-                          {doc.access_level === "OWNER"
-                            ? "OWNER"
-                            : doc.access_level === "DOWNLOAD"
-                            ? "VIEW & DOWNLOAD"
-                            : "VIEW ONLY"}
-                        </span>
-                        {tab === "owned" && (
-                          <span className="rounded-full border border-[var(--tv-border)] px-2 py-0.5 text-[10px] text-[var(--tv-text-muted)]">
-                            {doc.active_share_count === 0
-                              ? "Private • 0 Shares"
-                              : `${doc.active_share_count} Active Share(s)`}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--tv-text-muted)]">
-                        <span>{doc.original_filename}</span>
-                        <span>{formatBytes(doc.file_size_bytes)}</span>
-                        <span>{doc.page_count}p</span>
-                        {tab === "shared" && <span>Owner: {doc.owner_email}</span>}
-                        {doc.expires_at && (
-                          <span className="inline-flex items-center gap-1 text-amber-500">
-                            <Clock className="h-3 w-3" />
-                            Expires {new Date(doc.expires_at).toLocaleString()}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--tv-text-muted)]">
-                        <span className="rounded bg-[var(--tv-surface-muted)] px-1.5 py-0.5 text-[10px] text-teal-500">
-                          TVENV1 AES-256
-                        </span>
-                        <span>SHA-256: {doc.sha256_checksum.slice(0, 16)}…</span>
-                        {integrity && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-bold">{doc.title}</h3>
                           <span
-                            className={`inline-flex items-center gap-1 font-sans font-semibold ${
-                              integrity.valid ? "text-emerald-500" : "text-rose-500"
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                              doc.access_level === "OWNER"
+                                ? "bg-teal-500/15 text-teal-600 dark:text-teal-400"
+                                : doc.access_level === "DOWNLOAD"
+                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                : "bg-sky-500/15 text-sky-600 dark:text-sky-400"
                             }`}
                           >
-                            <CheckCircle2 className="h-3 w-3" />
-                            {integrity.valid ? "Verified" : "Mismatch!"}
+                            {doc.access_level === "OWNER"
+                              ? "OWNER"
+                              : doc.access_level === "DOWNLOAD"
+                              ? "VIEW & DOWNLOAD"
+                              : "VIEW ONLY"}
                           </span>
-                        )}
-                      </div>
+                          {tab === "owned" && (
+                            <span className="rounded-full border border-[var(--tv-border)] px-2 py-0.5 text-[10px] text-[var(--tv-text-muted)]">
+                              {doc.active_share_count === 0
+                                ? "Private • 0 Shares"
+                                : `${doc.active_share_count} Active Share(s)`}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--tv-text-muted)]">
+                          <span>{doc.original_filename}</span>
+                          <span>{formatBytes(doc.file_size_bytes)}</span>
+                          <span>{doc.page_count}p</span>
+                          {tab === "shared" && <span>Owner: {doc.owner_email}</span>}
+                          {doc.expires_at && (
+                            <span className="inline-flex items-center gap-1 text-amber-500">
+                              <Clock className="h-3 w-3" />
+                              Expires {new Date(doc.expires_at).toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--tv-text-muted)]">
+                          <span className="rounded bg-[var(--tv-surface-muted)] px-1.5 py-0.5 text-[10px] text-teal-500">
+                            TVENV1 AES-256
+                          </span>
+                          <span>SHA-256: {doc.sha256_checksum.slice(0, 16)}…</span>
+                          {integrity && (
+                            <span
+                              className={`inline-flex items-center gap-1 font-sans font-semibold ${
+                                integrity.valid ? "text-emerald-500" : "text-rose-500"
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              {integrity.valid ? "Verified" : "Mismatch!"}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -531,7 +720,7 @@ export default function DashboardPage() {
                       <button
                         type="button"
                         onClick={() => setViewerDoc(doc)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2.5 py-1.5 text-xs font-semibold hover:border-teal-500"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2.5 py-1.5 text-xs font-semibold transition hover:border-teal-500"
                       >
                         <Eye className="h-3.5 w-3.5 text-teal-500" />
                         View
@@ -540,7 +729,7 @@ export default function DashboardPage() {
                       <Link
                         href={`/documents/${doc.id}`}
                         title="Open protected URL route"
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2 py-1.5 text-xs text-[var(--tv-text-muted)] hover:text-[var(--tv-text)]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2 py-1.5 text-xs text-[var(--tv-text-muted)] transition hover:text-[var(--tv-text)]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                       </Link>
@@ -549,7 +738,7 @@ export default function DashboardPage() {
                         type="button"
                         onClick={() => handleCopyDocLink(doc.id)}
                         title="Copy protected URL for testing G1/G2"
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2 py-1.5 text-xs text-[var(--tv-text-muted)] hover:text-[var(--tv-text)]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2 py-1.5 text-xs text-[var(--tv-text-muted)] transition hover:text-[var(--tv-text)]"
                       >
                         {copiedId === doc.id ? (
                           <Check className="h-3.5 w-3.5 text-emerald-500" />
@@ -561,7 +750,7 @@ export default function DashboardPage() {
                       {canDownload && (
                         <a
                           href={api.getDownloadUrl(doc.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2.5 py-1.5 text-xs font-semibold hover:border-emerald-500"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2.5 py-1.5 text-xs font-semibold transition hover:border-emerald-500"
                         >
                           <Download className="h-3.5 w-3.5 text-emerald-500" />
                           Download
@@ -572,7 +761,7 @@ export default function DashboardPage() {
                         type="button"
                         onClick={() => handleVerifyIntegrity(doc.id)}
                         title="Verify stored SHA-256 checksum"
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--tv-text-muted)] hover:text-[var(--tv-text)]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--tv-text-muted)] transition hover:text-[var(--tv-text)]"
                       >
                         <FileCheck2 className="h-3.5 w-3.5" />
                         Verify
@@ -583,7 +772,7 @@ export default function DashboardPage() {
                           <button
                             type="button"
                             onClick={() => setShareDoc(doc)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-500"
+                            className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-500"
                           >
                             <Share2 className="h-3.5 w-3.5" />
                             Share / Revoke
@@ -592,7 +781,7 @@ export default function DashboardPage() {
                           <button
                             type="button"
                             onClick={() => setAuditDoc(doc)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] px-2.5 py-1.5 text-xs font-semibold hover:border-teal-500"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] px-2.5 py-1.5 text-xs font-semibold transition hover:border-teal-500"
                           >
                             <History className="h-3.5 w-3.5" />
                             Audit
@@ -602,7 +791,7 @@ export default function DashboardPage() {
                             type="button"
                             onClick={() => handleDelete(doc)}
                             aria-label={`Delete ${doc.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-2 py-1.5 text-xs font-semibold text-rose-500 hover:bg-rose-500 hover:text-white"
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-2 py-1.5 text-xs font-semibold text-rose-500 transition hover:bg-rose-500 hover:text-white"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>

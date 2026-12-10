@@ -606,6 +606,8 @@ export default function SecurityPage() {
                     "LOGIN",
                     "LOGIN_FAILED",
                     "PASSWORD_CHANGED",
+                    "EMAIL_VERIFICATION_SENT",
+                    "EMAIL_VERIFIED",
                     "UPLOAD",
                     "SHARE",
                     "PERMISSION_UPDATED",
