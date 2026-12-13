@@ -85,6 +85,7 @@ def seed() -> None:
             safe_name, mime, key, checksum, size, pages = validate_and_store_upload(
                 original_filename="Q4_Security_Brief.pdf",
                 content=pdf_bytes,
+                db=db,
             )
             doc = Document(
                 owner_id=alice.id,

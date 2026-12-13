@@ -115,6 +115,34 @@ export const api = {
   getImagePreviewUrl: (docId: string, page: number) =>
     `/api/documents/${docId}/preview/pages/${page}?t=${Date.now()}`,
   getDownloadUrl: (docId: string) => `/api/documents/${docId}/download`,
+  downloadDocument: async (docId: string, fallbackFilename: string): Promise<void> => {
+    const res = await fetch(`/api/documents/${docId}/download`, {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      let detail = `Download blocked (${res.status})`;
+      try {
+        const data = await res.json();
+        if (typeof data?.detail === "string") detail = data.detail;
+      } catch {
+        // fallback message
+      }
+      throw new ApiError(res.status, detail);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get("content-disposition") || "";
+    const match = disposition.match(/filename="([^"]+)"/i);
+    const filename = match?.[1] || fallbackFilename;
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+  },
 
   // Shares
   listShares: (docId: string) => apiFetch<ShareItem[]>(`/api/documents/${docId}/shares`),

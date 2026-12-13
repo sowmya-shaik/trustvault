@@ -32,6 +32,7 @@ export function DocumentViewerModal({ doc, onClose, embedded = false }: Document
   const [textPage, setTextPage] = useState<TextPreviewResponse | null>(null);
   const [imageNonce, setImageNonce] = useState(Date.now());
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -90,6 +91,18 @@ export function DocumentViewerModal({ doc, onClose, embedded = false }: Document
     setImageNonce(Date.now());
   };
 
+  const handleDownload = async () => {
+    setError(null);
+    setDownloading(true);
+    try {
+      await api.downloadDocument(doc.id, doc.original_filename);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Download failed.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const containerClass = embedded
     ? "tv-animate-in flex min-h-[75vh] w-full flex-col rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-xl"
     : `tv-modal-pop flex flex-col rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-surface)] shadow-2xl ${
@@ -140,13 +153,15 @@ export function DocumentViewerModal({ doc, onClose, embedded = false }: Document
           )}
 
           {canDownload ? (
-            <a
-              href={api.getDownloadUrl(doc.id)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-teal-500"
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={() => void handleDownload()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              Download Original
-            </a>
+              {downloading ? "Decrypting..." : "Download Original"}
+            </button>
           ) : (
             <span
               title="View-only permission: downloads blocked by backend"

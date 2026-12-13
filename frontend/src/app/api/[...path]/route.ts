@@ -28,6 +28,7 @@ async function proxyRequest(request: NextRequest, context: RouteContext) {
     "cookie",
     "user-agent",
     "x-forwarded-for",
+    "x-request-id",
   ]) {
     const val = request.headers.get(headerName);
     if (val) forwardHeaders.set(headerName, val);
@@ -45,12 +46,18 @@ async function proxyRequest(request: NextRequest, context: RouteContext) {
       body,
       redirect: "manual",
       cache: "no-store",
+      signal: AbortSignal.timeout(55000),
     });
   } catch (err) {
+    const isTimeout = err instanceof Error && err.name === "TimeoutError";
     const message = err instanceof Error ? err.message : "Network error";
     return NextResponse.json(
-      { detail: `Unable to reach backend service (${message}). Please retry in a few seconds.` },
-      { status: 502 }
+      {
+        detail: isTimeout
+          ? "Backend service is waking up or timed out. Please retry in a few seconds."
+          : `Unable to reach backend service (${message}). Please retry shortly.`,
+      },
+      { status: isTimeout ? 504 : 502 }
     );
   }
 
@@ -61,6 +68,7 @@ async function proxyRequest(request: NextRequest, context: RouteContext) {
     "content-type",
     "pragma",
     "x-content-type-options",
+    "x-request-id",
   ]) {
     const val = upstream.headers.get(headerName);
     if (val) responseHeaders.set(headerName, val);
@@ -76,6 +84,13 @@ async function proxyRequest(request: NextRequest, context: RouteContext) {
   } else {
     const singleCookie = upstream.headers.get("set-cookie");
     if (singleCookie) responseHeaders.append("set-cookie", singleCookie);
+  }
+
+  if (upstream.status === 204 || upstream.status === 304) {
+    return new NextResponse(null, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
   }
 
   const payload = await upstream.arrayBuffer();

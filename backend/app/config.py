@@ -26,6 +26,7 @@ class Settings:
     session_cookie_name: str
     session_ttl_hours: int
     cookie_secure: bool
+    storage_backend: str
     storage_root: Path
     max_upload_bytes: int
     cors_origins: list[str]
@@ -75,6 +76,10 @@ class Settings:
                     "FILE_ENCRYPTION_KEY must be set to >=20 random characters in production."
                 )
 
+        storage_backend = os.getenv("STORAGE_BACKEND", "auto").strip().lower()
+        if storage_backend not in {"auto", "database", "filesystem"}:
+            raise RuntimeError("STORAGE_BACKEND must be 'auto', 'database', or 'filesystem'.")
+
         storage_root = Path(
             os.getenv("STORAGE_ROOT", str(BASE_DIR / "private_storage"))
         ).resolve()
@@ -106,6 +111,7 @@ class Settings:
                 os.getenv("COOKIE_SECURE"),
                 default=(app_env == "production"),
             ),
+            storage_backend=storage_backend,
             storage_root=storage_root,
             max_upload_bytes=max_mb * 1024 * 1024,
             cors_origins=cors_origins,

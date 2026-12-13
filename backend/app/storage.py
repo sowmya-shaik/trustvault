@@ -16,8 +16,11 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException, status
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.models import DocumentBlob
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
@@ -187,10 +190,21 @@ def _detect_magic_mime(ext: str, content: bytes) -> str:
     )
 
 
+def _should_use_db_storage(db: Session | None) -> bool:
+    if db is None:
+        return False
+    if settings.storage_backend == "database":
+        return True
+    if settings.storage_backend == "filesystem":
+        return False
+    return db.get_bind().dialect.name == "postgresql"
+
+
 def validate_and_store_upload(
     *,
     original_filename: str,
     content: bytes,
+    db: Session | None = None,
 ) -> tuple[str, str, str, str, int, int]:
     """Validate uploaded bytes, compute SHA-256, encrypt via AES-256-GCM, and store privately."""
     if not content:
@@ -247,12 +261,17 @@ def validate_and_store_upload(
 
     sha256_hex = hashlib.sha256(content).hexdigest()
     storage_key = f"{uuid.uuid4()}.blob"
-    dest_path = _resolve_safe_path(storage_key)
-
     encrypted_payload = _encrypt_blob(content)
-    tmp_path = dest_path.with_suffix(".tmp")
-    tmp_path.write_bytes(encrypted_payload)
-    tmp_path.replace(dest_path)
+
+    if _should_use_db_storage(db):
+        assert db is not None
+        db.add(DocumentBlob(storage_key=storage_key, encrypted_payload=encrypted_payload))
+        db.flush()
+    else:
+        dest_path = _resolve_safe_path(storage_key)
+        tmp_path = dest_path.with_suffix(".tmp")
+        tmp_path.write_bytes(encrypted_payload)
+        tmp_path.replace(dest_path)
 
     return safe_filename, verified_mime, storage_key, sha256_hex, len(content), page_count
 
@@ -268,16 +287,29 @@ def _resolve_safe_path(storage_key: str) -> Path:
     return candidate
 
 
-def read_private_bytes(storage_key: str) -> bytes:
-    """Read and AES-256-GCM decrypt private file bytes."""
+def _load_encrypted_payload(storage_key: str, db: Session | None = None) -> bytes | None:
+    if db is not None:
+        blob = db.execute(
+            select(DocumentBlob).where(DocumentBlob.storage_key == storage_key)
+        ).scalar_one_or_none()
+        if blob is not None:
+            return bytes(blob.encrypted_payload)
     path = _resolve_safe_path(storage_key)
-    if not path.is_file():
+    if path.is_file():
+        return path.read_bytes()
+    return None
+
+
+def read_private_bytes(storage_key: str, db: Session | None = None) -> bytes:
+    """Read and AES-256-GCM decrypt private file bytes."""
+    stored = _load_encrypted_payload(storage_key, db=db)
+    if stored is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document payload missing from private storage.",
         )
     try:
-        return _decrypt_blob(path.read_bytes())
+        return _decrypt_blob(stored)
     except (InvalidTag, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -285,20 +317,22 @@ def read_private_bytes(storage_key: str) -> bytes:
         ) from exc
 
 
-def compute_stored_sha256(storage_key: str) -> str | None:
+def compute_stored_sha256(storage_key: str, db: Session | None = None) -> str | None:
     """Decrypt stored blob and recompute SHA-256 checksum (returns None if missing or tampered)."""
-    path = _resolve_safe_path(storage_key)
-    if not path.is_file():
+    stored = _load_encrypted_payload(storage_key, db=db)
+    if stored is None:
         return None
     try:
-        plaintext = _decrypt_blob(path.read_bytes())
+        plaintext = _decrypt_blob(stored)
     except (InvalidTag, ValueError):
         return None
     return hashlib.sha256(plaintext).hexdigest()
 
 
-def shred_private_blob(storage_key: str) -> None:
-    """Delete encrypted private file from disk when a document is deleted."""
+def shred_private_blob(storage_key: str, db: Session | None = None) -> None:
+    """Delete encrypted private payload from database and/or disk."""
+    if db is not None:
+        db.execute(delete(DocumentBlob).where(DocumentBlob.storage_key == storage_key))
     path = _resolve_safe_path(storage_key)
     if path.is_file():
         path.unlink(missing_ok=True)
@@ -332,9 +366,10 @@ def render_preview_page_png(
     mime_type: str,
     page_number: int,
     watermark_text: str,
+    db: Session | None = None,
 ) -> bytes:
     """Render a sanitized, watermarked PNG preview for PDF or image documents."""
-    raw = read_private_bytes(storage_key)
+    raw = read_private_bytes(storage_key, db=db)
 
     if mime_type == "application/pdf":
         with fitz.open(stream=raw, filetype="pdf") as pdf_doc:
@@ -368,6 +403,7 @@ def render_preview_text_page(
     storage_key: str,
     mime_type: str,
     page_number: int,
+    db: Session | None = None,
 ) -> tuple[str, int]:
     """Return a bounded UTF-8 text slice for text or DOCX documents."""
     if mime_type not in PREVIEW_TEXT_MIMES:
@@ -376,7 +412,7 @@ def render_preview_text_page(
             detail="Text preview is only supported for text and DOCX documents.",
         )
 
-    raw = read_private_bytes(storage_key)
+    raw = read_private_bytes(storage_key, db=db)
     if mime_type == DOCX_MIME:
         lines = _extract_docx_lines(raw)
         lines_per_page = 40

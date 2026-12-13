@@ -5,12 +5,16 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.models import Document
+from app import storage as storage_module
+from app.models import Document, DocumentBlob
+from app.routers import documents as documents_router
 from app.services import audit_service as audit_service_module
 
 
@@ -254,3 +258,61 @@ def test_email_otp_verification_lockout_and_verified_share_policy(client_factory
 
     # Now Bob can access the restricted share seamlessly
     assert bob.post(f"/api/documents/{doc_id}/view-session").status_code == 200
+
+
+def test_database_blob_storage_envelope_and_shredding(client_factory, isolated_env, monkeypatch: pytest.MonkeyPatch):
+    _, SessionLocal, storage_dir = isolated_env
+    patched = replace(storage_module.settings, storage_backend="database")
+    monkeypatch.setattr(storage_module, "settings", patched)
+
+    alice = client_factory()
+    _signup(alice, "alice.dbblob@test.com", "Alice DB Blob")
+
+    secret = b"Database-backed durable confidential payload"
+    up = alice.post(
+        "/api/documents",
+        files={"file": ("durable.txt", secret, "text/plain")},
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["id"]
+
+    with SessionLocal() as db:
+        doc_row = db.execute(select(Document).where(Document.id == doc_id)).scalar_one()
+        blob_row = db.execute(
+            select(DocumentBlob).where(DocumentBlob.storage_key == doc_row.storage_key)
+        ).scalar_one_or_none()
+        assert blob_row is not None
+        assert bytes(blob_row.encrypted_payload).startswith(b"TVENV1")
+        assert secret not in bytes(blob_row.encrypted_payload)
+        assert not (Path(storage_dir) / doc_row.storage_key).exists()
+
+    # Integrity verification, preview, and download all work from DB blob
+    assert alice.post(f"/api/documents/{doc_id}/verify-integrity").json()["valid"] is True
+    assert alice.post(f"/api/documents/{doc_id}/view-session").status_code == 200
+    assert alice.get(f"/api/documents/{doc_id}/preview/pages/1").json()["content"] == secret.decode()
+    dl = alice.get(f"/api/documents/{doc_id}/download")
+    assert dl.status_code == 200
+    assert dl.content == secret
+
+    # Deleting document shreds the DB blob row atomically
+    assert alice.delete(f"/api/documents/{doc_id}").status_code == 200
+    with SessionLocal() as db:
+        gone = db.execute(
+            select(DocumentBlob).where(DocumentBlob.storage_key == doc_row.storage_key)
+        ).scalar_one_or_none()
+        assert gone is None
+
+
+def test_oversized_upload_rejected_early(client_factory, isolated_env, monkeypatch: pytest.MonkeyPatch):
+    patched = replace(documents_router.settings, max_upload_bytes=1024)
+    monkeypatch.setattr(documents_router, "settings", patched)
+
+    alice = client_factory()
+    _signup(alice, "alice.size@test.com", "Alice Size")
+
+    too_big = b"A" * 2048
+    res = alice.post(
+        "/api/documents",
+        files={"file": ("big.txt", too_big, "text/plain")},
+    )
+    assert res.status_code == 413

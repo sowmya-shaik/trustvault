@@ -227,6 +227,18 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDownload = async (doc: DocumentSummary) => {
+    setBanner(null);
+    try {
+      await api.downloadDocument(doc.id, doc.original_filename);
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Download failed.",
+      });
+    }
+  };
+
   if (authLoading || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--tv-bg)] text-sm text-[var(--tv-text-muted)]">
@@ -777,13 +789,14 @@ export default function DashboardPage() {
                       </button>
 
                       {canDownload && (
-                        <a
-                          href={api.getDownloadUrl(doc.id)}
+                        <button
+                          type="button"
+                          onClick={() => void handleDownload(doc)}
                           className="inline-flex items-center gap-1 rounded-lg border border-[var(--tv-border)] bg-[var(--tv-surface)] px-2.5 py-1.5 text-xs font-semibold transition hover:border-emerald-500"
                         >
                           <Download className="h-3.5 w-3.5 text-emerald-500" />
                           Download
-                        </a>
+                        </button>
                       )}
 
                       <button

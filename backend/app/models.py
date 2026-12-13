@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    LargeBinary,
     String,
     Text,
     text,
@@ -128,6 +129,18 @@ class Document(Base):
         back_populates="owned_documents", foreign_keys=[owner_id]
     )
     shares: Mapped[list["DocumentShare"]] = relationship(back_populates="document")
+
+
+class DocumentBlob(Base):
+    """Durable encrypted payload storage in PostgreSQL so files survive container restarts."""
+
+    __tablename__ = "document_blobs"
+
+    storage_key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    encrypted_payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
 
 
 class DocumentShare(Base):

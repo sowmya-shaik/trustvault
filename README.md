@@ -175,5 +175,5 @@ Suggested live demo sequence:
 ## 9. Known Limitations
 
 - **Client Screen Capture**: Server-rendered watermarked previews prevent raw file extraction for `VIEW` users, but cannot stop physical camera photos or OS screenshots.
-- **Single-Host Blob Storage**: Blobs use per-file AES-256-GCM envelope encryption (`TVENV1`) on private disk (`STORAGE_ROOT`), which requires a persistent volume on single-node hosting or swapping `storage.py` to private S3/R2 object storage + cloud KMS for multi-replica scaling.
+- **Single-Host Blob Storage**: On PostgreSQL (`STORAGE_BACKEND=auto`), per-file AES-256-GCM envelope-encrypted blobs (`TVENV1`) persist durably inside the `document_blobs` table across container restarts; for massive files beyond 15 MB or multi-region CDN scale, swapping `storage.py` to private S3/R2 object storage + cloud KMS (still proxied through FastAPI, never pre-signed URLs) is recommended.
 - **External WORM SIEM & Redis Rate Limiting**: Database triggers + HMAC-SHA256 chaining + out-of-band `audit_mirror.jsonl` cross-verification detect local tampering, and `AUDIT_WEBHOOK_URL` supports shipping to an external WORM store; provisioning an external S3 Object Lock SIEM, Redis-backed distributed rate limiting, and SMTP email reset flows remain future production enhancements.

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.dependencies import get_client_ip, get_current_user, get_user_agent
 from app.models import Document, DocumentShare, User
@@ -58,6 +60,26 @@ def _doc_summary(
     )
 
 
+async def _read_bounded_upload(file: UploadFile, max_bytes: int) -> bytes:
+    """Stream upload in 1 MB chunks and abort early if file exceeds MAX_UPLOAD_MB."""
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 1024 * 1024
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            max_mb = max_bytes // (1024 * 1024)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"File exceeds maximum allowed size of {max_mb} MB.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("", response_model=DocumentSummary, status_code=status.HTTP_201_CREATED)
 async def upload_document(
     request: Request,
@@ -66,11 +88,12 @@ async def upload_document(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DocumentSummary:
-    raw_bytes = await file.read()
+    raw_bytes = await _read_bounded_upload(file, settings.max_upload_bytes)
     safe_filename, mime_type, storage_key, sha256_hex, size_bytes, page_count = (
         validate_and_store_upload(
             original_filename=file.filename or "document",
             content=raw_bytes,
+            db=db,
         )
     )
     clean_title = (title or safe_filename).strip()[:200] or safe_filename
@@ -111,7 +134,7 @@ async def upload_document(
         db.refresh(doc)
     except Exception:
         db.rollback()
-        shred_private_blob(storage_key)
+        shred_private_blob(storage_key, db=None)
         raise
 
     return _doc_summary(doc, current_user, "OWNER", active_share_count=0)
@@ -295,6 +318,7 @@ def get_preview_page(
             storage_key=doc.storage_key,
             mime_type=doc.mime_type,
             page_number=page_number,
+            db=db,
         )
         return TextPreviewResponse(
             document_id=doc.id,
@@ -309,6 +333,7 @@ def get_preview_page(
         mime_type=doc.mime_type,
         page_number=page_number,
         watermark_text=watermark,
+        db=db,
     )
     return Response(
         content=png_bytes,
@@ -338,7 +363,12 @@ def download_document(
         user_agent=get_user_agent(request),
     )
     doc = authz.document
-    raw_bytes = read_private_bytes(doc.storage_key)
+    raw_bytes = read_private_bytes(doc.storage_key, db=db)
+    if hashlib.sha256(raw_bytes).hexdigest() != doc.sha256_checksum:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Document SHA-256 integrity verification failed.",
+        )
 
     record_audit_event(
         db,
@@ -384,7 +414,7 @@ def verify_document_integrity(
         user_agent=get_user_agent(request),
     )
     doc = authz.document
-    actual = compute_stored_sha256(doc.storage_key)
+    actual = compute_stored_sha256(doc.storage_key, db=db)
     if actual is None:
         return IntegrityVerifyResponse(
             document_id=doc.id,
@@ -453,7 +483,7 @@ def delete_document(
         user_agent=get_user_agent(request),
         metadata={"revoked_shares_count": len(active_shares)},
     )
+    shred_private_blob(doc.storage_key, db=db)
     db.commit()
-    shred_private_blob(doc.storage_key)
 
     return {"message": "Document permanently deleted and all active shares revoked."}
